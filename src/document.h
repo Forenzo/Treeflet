@@ -3519,6 +3519,9 @@ struct Document {
             case A_IMAGESCF: {
                 long v = 0.0;
                 if (!AnyImagesInSelection()) { return wxEmptyString; }
+                if (action != A_IMAGESCF && AnyDrawingInSelection()) {
+                    return _("Drawing cells contain editable ink. Use display-only image scaling instead.");
+                }
                 if (action == A_IMAGESCW) {
                     v = wxGetNumberFromUser(_("Please enter the new image width:"), _("Width"),
                                             _("Image Resize"), 500, 10, 4000, sys->frame);
@@ -3597,6 +3600,9 @@ struct Document {
             case A_SAVE_AS_JPEG:
             case A_SAVE_AS_PNG: {
                 char newtype = action == A_SAVE_AS_JPEG ? 'J' : 'I';
+                if (newtype == 'J' && AnyDrawingInSelection()) {
+                    return _("Cannot convert drawing cells to JPEG without losing editable ink.");
+                }
                 bool converted = false;
                 ReplaceSelectedImages([&](const Image &image) -> Image * {
                     if (image.type == newtype) { return nullptr; }
@@ -4617,6 +4623,14 @@ struct Document {
     bool SelectionHasCellType(int celltype) {
         if (selected.grid == nullptr || selected.Thin()) { return false; }
         return selected.grid->AllHaveCellType(selected, celltype);
+    }
+
+    bool AnyDrawingInSelection() {
+        loopallcellssel(c, true) {
+            auto *image = c->text.image;
+            if (image && image->type == 'I' && touchink::ContainsInkChunk(image->data)) return true;
+        }
+        return false;
     }
 
     bool AnyImagesInSelection() {

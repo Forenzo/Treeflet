@@ -118,6 +118,17 @@ inline bool Embed(Bytes &png, const Drawing &drawing) {
     }
     return false;
 }
+// Detect ink even if its payload version is newer or its CRC is damaged.
+inline bool ContainsInkChunk(const Bytes &png) {
+    if (!IsPng(png)) return false;
+    for (size_t pos = 8; png.size() - pos >= 12;) {
+        size_t n = Get32(png, pos);
+        if (IsType(png, pos + 4, ink_type)) return true;
+        if (n > png.size() - pos - 12 || IsType(png, pos + 4, end_type)) return false;
+        pos += n + 12;
+    }
+    return false;
+}
 inline bool Extract(const Bytes &png, Drawing &out) {
     if (!IsPng(png)) return false;
     for (size_t pos = 8; png.size() - pos >= 12;) {
