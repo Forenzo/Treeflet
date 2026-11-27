@@ -1,0 +1,61 @@
+id: io.github.Forenzo.TreeSheetsTouch
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: TreeSheets
+rename-desktop-file: com.strlen.TreeSheets.desktop
+rename-icon: com.strlen.TreeSheets
+rename-appdata-file: com.strlen.TreeSheets.metainfo.xml
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  - --filesystem=xdg-documents
+  - --filesystem=xdg-download
+build-options:
+  no-debuginfo: true
+modules:
+  - name: TreeSheetsTouch
+    buildsystem: simple
+    builddir: true
+    build-commands:
+      - |
+        cmake -S . -B _build \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DENABLE_WXPDFDOC=ON \
+          -DFETCHCONTENT_SOURCE_DIR_WXWIDGETS=thirdparty/wxWidgets \
+          -DFETCHCONTENT_SOURCE_DIR_LOBSTER=thirdparty/lobster \
+          -DFETCHCONTENT_SOURCE_DIR_WXPDFDOC=thirdparty/wxpdfdoc \
+          -DFETCHCONTENT_SOURCE_DIR_MONOCYPHER=thirdparty/monocypher \
+          -DFETCHCONTENT_SOURCE_DIR_LIBUNIBREAK=thirdparty/libunibreak \
+          -DwxBUILD_INSTALL=OFF \
+          -DwxBUILD_SHARED=OFF \
+          -DCMAKE_INSTALL_PREFIX=/app
+      - cmake --build _build -j3
+      - cmake --install _build
+      - sed -i 's/^Name=TreeSheets$/Name=TreeSheets Touch/' /app/share/applications/com.strlen.TreeSheets.desktop
+      - sed -i 's|<name>TreeSheets</name>|<name>TreeSheets Touch</name>|' /app/share/metainfo/com.strlen.TreeSheets.metainfo.xml
+    sources:
+      - type: dir
+        path: .
+      - type: archive
+        url: https://github.com/wxWidgets/wxWidgets/releases/download/v3.3.4/wxWidgets-3.3.4.tar.bz2
+        sha256: 815c16cafa4fcbfcf25c5c0a3418309c62257b8a3b6f91d85a1367a134f98c98
+        dest: thirdparty/wxWidgets
+      - type: archive
+        url: https://github.com/aardappel/lobster/archive/refs/tags/v2026.9.tar.gz
+        sha256: 4f1de38fb65faf654092c407b2420411a6bfae0cdce186a97844e5f200a399ac
+        dest: thirdparty/lobster
+      - type: archive
+        url: https://github.com/utelle/wxpdfdoc/archive/refs/tags/v1.4.0.tar.gz
+        sha256: f651471dfe24b49947434e5930ee550ba40c496c194a64050892ee1799357c97
+        dest: thirdparty/wxpdfdoc
+      - type: archive
+        url: https://github.com/LoupVaillant/Monocypher/archive/refs/tags/4.0.3.tar.gz
+        sha256: a7cbae546fbdc489bca632c3747e1ceb8ca3d4bd39e2706a0916f28ccd280e50
+        dest: thirdparty/monocypher
+      - type: archive
+        url: https://github.com/adah1972/libunibreak/releases/download/libunibreak_8_0_1/libunibreak-8.0.1.tar.gz
+        sha256: ac0dcc96c395bc86ff7f86f6b91d8b45bc8c39db775f3f1e73f947a11520737b
+        dest: thirdparty/libunibreak
