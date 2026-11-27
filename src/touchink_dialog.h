@@ -1,5 +1,4 @@
 #pragma once
-#include "touchink.h"
 
 // First implementation: a modal editor and a document-embedded PNG preview with
 // editable vector data. No sidecar files and no change to the CTS file version.

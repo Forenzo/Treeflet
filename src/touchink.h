@@ -3,9 +3,12 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstddef>
+#include <utility>
 #include <vector>
 
 namespace touchink {
+using std::size_t;
 using Bytes = std::vector<uint8_t>;
 constexpr int width = 800, height = 500;
 constexpr size_t max_strokes = 2048, max_points = 100000;

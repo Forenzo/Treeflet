@@ -5,6 +5,7 @@ on:
     branches: [touch-dev]
     paths:
       - 'src/**'
+      - 'tests/**'
       - 'cmake/**'
       - 'CMakeLists.txt'
       - 'TS/**'
@@ -16,6 +17,15 @@ permissions:
   contents: read
 
 jobs:
+  ink-codec:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test bounded ink codec and eraser geometry
+        run: |
+          c++ -std=c++20 -Wall -Wextra -pedantic tests/touchink_test.cpp -o /tmp/touchink-test
+          /tmp/touchink-test
+
   linux-arm64:
     runs-on: ubuntu-22.04-arm
     steps:

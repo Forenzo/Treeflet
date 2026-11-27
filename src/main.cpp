@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "textruns.h"
 #include "bidi.h"
+#include "touchink.h"
 
 #if defined(ENABLE_LOBSTER) && (defined(wxHAS_UNIX_DOMAIN_SOCKETS) || defined(__WXMSW__))
     #define TS_AGENT_SERVER 1
