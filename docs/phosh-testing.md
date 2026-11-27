@@ -1,0 +1,44 @@
+# Phosh tablet testing
+
+Initial target: SM-T575, Nura edge, aarch64, Phosh/Wayland. Stock TreeSheets 2.24.6 is installed as a system Flatpak using org.freedesktop.Platform 26.08. Reuse that runtime; keep the experimental app separate.
+
+## Manual keyboard workaround
+
+Stevia documents per-app automatic activation suppression:
+https://manpages.debian.org/unstable/phosh-osk-stevia/phosh-osk-stevia.1.en.html
+
+Inspect current settings first:
+
+```sh
+gsettings get mobi.phosh.osk ignore-activation
+```
+
+On the initial device the existing list was ['org.gnome.Calculator']. For that specific starting state, test:
+
+```sh
+gsettings set mobi.phosh.osk ignore-activation "['org.gnome.Calculator', 'com.strlen.TreeSheets', 'io.github.Forenzo.TreeSheetsTouch']"
+```
+
+On other devices preserve all existing entries. Verify actual compositor app IDs with foreign-toplevel if available, rather than assuming the Flatpak ID is the window ID. Manual activation remains available through the Phosh OSK button; do not disable OSK globally.
+
+Restore the original list on the initial device with:
+
+```sh
+gsettings set mobi.phosh.osk ignore-activation "['org.gnome.Calculator']"
+```
+
+The installed Stevia exports sm.puri.OSK0. Inspect the interface with:
+
+```sh
+busctl --user introspect sm.puri.OSK0 /sm/puri/OSK0
+```
+
+Its documented SetVisible boolean method can support a later explicit keyboard toggle. An app inside Flatpak would need narrowly scoped D-Bus access and a platform-specific implementation with graceful fallback. Do not assume access from inside the sandbox.
+
+## Input diagnostics
+
+The initial pasted /proc/bus/input/devices output ended before the actual device list. Stylus capability and Wayland event delivery remain unverified. Inspect /sys/class/input/event*/device/name and use libinput or evtest if available. A fixed-width mouse/stylus drawing prototype does not depend on pressure data.
+
+## Status
+
+Keyboard workaround is proposed, not yet device-tested. Independent Flatpak build has been submitted to CI, not yet validated.
