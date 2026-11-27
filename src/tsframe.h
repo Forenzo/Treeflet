@@ -1,3 +1,5 @@
+#include "touchink_dialog.h"
+
 // Text control for the toolbar: on Windows, menu accelerators (LEFT, HOME, BACK, CTRL+A, ...) are
 // translated before the focused control sees the key. Opting out of message pre-processing for
 // text editing keys lets the control handle them natively instead of emulating them in OnMenu.
@@ -106,6 +108,35 @@ struct TSFrame : wxFrame {
     wxWindowIDRef magnifyInId {wxWindow::NewControlId()};
     wxWindowIDRef magnifyOutId {wxWindow::NewControlId()};
     wxWindowIDRef magnifyResetId {wxWindow::NewControlId()};
+    wxWindowIDRef drawingCellId {wxWindow::NewControlId()};
+
+    void EditDrawingCell() {
+        auto *tab = GetCurrentTab();
+        if (tab == nullptr || !tab->doc) return;
+        auto *doc = tab->doc.get();
+        auto *cell = doc->selected.GetCell();
+        if (cell == nullptr || doc->MultiSel()) {
+            SetStatus(_("Select one cell for a drawing."));
+            return;
+        }
+        touchink::Drawing drawing;
+        if (cell->text.image != nullptr &&
+            (cell->text.image->type != 'I' || !touchink::Extract(cell->text.image->data, drawing))) {
+            SetStatus(_("This cell already contains a regular image. Select another cell."));
+            return;
+        }
+        TouchInkDialog dlg(this, std::move(drawing));
+        if (dlg.ShowModal() != wxID_OK) return;
+        auto png = dlg.paper->Preview();
+        if (png.empty()) { SetStatus(_("Could not encode drawing.")); return; }
+        const double scale = cell->text.image ? cell->text.image->display_scale : 2.0;
+        cell->AddUndo(doc);
+        cell->text.image = Document::NewImage(scale, std::move(png), 'I');
+        cell->ResetLayout();
+        doc->UpdateLayout();
+        tab->Refresh();
+        SetStatus(_("Drawing saved in cell. Save the document to keep it."));
+    }
     #if defined(__WXGTK3__) && defined(TREESHEETS_USE_PANGO)
         wxWindowIDRef oskToggleId {wxWindow::NewControlId()};
 
@@ -738,6 +769,7 @@ struct TSFrame : wxFrame {
         viewmenu->Append(magnifyInId, _("Magnify In (+10%)"));
         viewmenu->Append(magnifyOutId, _("Magnify Out (-10%)"));
         viewmenu->Append(magnifyResetId, _("Reset Magnification (100%)"));
+        viewmenu->Append(drawingCellId, _("Edit drawing cell..."));
         viewmenu->AppendSeparator();
         MyAppend(viewmenu, A_ZOOMIN, _("Hierarchy Zoom &In (CTRL+mousewheel)") + "\tCTRL+PGUP");
         MyAppend(viewmenu, A_ZOOMOUT, _("Hierarchy Zoom &Out (CTRL+mousewheel)") + "\tCTRL+PGDN");
@@ -1216,6 +1248,7 @@ struct TSFrame : wxFrame {
         auto *celltb = NewToolbar();
         AddToolbarIcon(celltb, _("New Grid (INS)"), A_ENTERGRID, "newgrid");
         AddToolbarIcon(celltb, _("Add Image"), A_IMAGE, "image");
+        AddToolbarIcon(celltb, _("Edit drawing cell"), drawingCellId, "image");
         AddToolbarIcon(celltb, _("Run"), wxID_EXECUTE, "run");
         FinishToolbar(celltb, "celltb", _("Cell operations"));
 
@@ -1585,6 +1618,7 @@ struct TSFrame : wxFrame {
     }
 
     void OnMenu(wxCommandEvent &ce) {
+        if (ce.GetId() == drawingCellId) { EditDrawingCell(); return; }
         if (ce.GetId() == magnifyInId || ce.GetId() == magnifyOutId ||
             ce.GetId() == magnifyResetId) {
             if (auto *tab = GetCurrentTab()) {
