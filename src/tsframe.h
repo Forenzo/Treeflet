@@ -103,6 +103,9 @@ struct TSFrame : wxFrame {
     };
     std::vector<ToolbarIcon> toolbaricons;
     std::map<wxString, wxString> menustrings;
+    wxWindowIDRef magnifyInId {wxWindow::NewControlId()};
+    wxWindowIDRef magnifyOutId {wxWindow::NewControlId()};
+    wxWindowIDRef magnifyResetId {wxWindow::NewControlId()};
     #if defined(__WXGTK3__) && defined(TREESHEETS_USE_PANGO)
         wxWindowIDRef oskToggleId {wxWindow::NewControlId()};
 
@@ -732,8 +735,12 @@ struct TSFrame : wxFrame {
         filtermenu->Check(A_FILTERUNION, sys->filterunion);
 
         auto *viewmenu = new wxMenu();
-        MyAppend(viewmenu, A_ZOOMIN, _("Zoom &In (CTRL+mousewheel)") + "\tCTRL+PGUP");
-        MyAppend(viewmenu, A_ZOOMOUT, _("Zoom &Out (CTRL+mousewheel)") + "\tCTRL+PGDN");
+        viewmenu->Append(magnifyInId, _("Magnify In (+10%)"));
+        viewmenu->Append(magnifyOutId, _("Magnify Out (-10%)"));
+        viewmenu->Append(magnifyResetId, _("Reset Magnification (100%)"));
+        viewmenu->AppendSeparator();
+        MyAppend(viewmenu, A_ZOOMIN, _("Hierarchy Zoom &In (CTRL+mousewheel)") + "\tCTRL+PGUP");
+        MyAppend(viewmenu, A_ZOOMOUT, _("Hierarchy Zoom &Out (CTRL+mousewheel)") + "\tCTRL+PGDN");
         viewmenu->AppendSeparator();
         MyAppend(viewmenu, A_INCFONTSIZE,
                  _("&Increase font size (CTRL+ALT+SHIFT+mousewheel)") + "\tCTRL+.");
@@ -1202,8 +1209,8 @@ struct TSFrame : wxFrame {
         FinishToolbar(edittb, "edittb", _("Edit operations"));
 
         auto *zoomtb = NewToolbar();
-        AddToolbarIcon(zoomtb, _("Zoom In (CTRL+mousewheel)"), A_ZOOMIN, "zoomin");
-        AddToolbarIcon(zoomtb, _("Zoom Out (CTRL+mousewheel)"), A_ZOOMOUT, "zoomout");
+        AddToolbarIcon(zoomtb, _("Magnify In (+10%)"), magnifyInId, "zoomin");
+        AddToolbarIcon(zoomtb, _("Magnify Out (-10%)"), magnifyOutId, "zoomout");
         FinishToolbar(zoomtb, "zoomtb", _("Zoom operations"));
 
         auto *celltb = NewToolbar();
@@ -1578,6 +1585,16 @@ struct TSFrame : wxFrame {
     }
 
     void OnMenu(wxCommandEvent &ce) {
+        if (ce.GetId() == magnifyInId || ce.GetId() == magnifyOutId ||
+            ce.GetId() == magnifyResetId) {
+            if (auto *tab = GetCurrentTab()) {
+                const auto size = tab->GetClientSize();
+                const int percent = ce.GetId() == magnifyResetId ? 100 :
+                    tab->doc->magnification + (ce.GetId() == magnifyInId ? 10 : -10);
+                SetStatus(tab->doc->SetMagnification(percent, wxPoint(size.x / 2, size.y / 2)));
+            }
+            return;
+        }
         #if defined(__WXGTK3__) && defined(TREESHEETS_USE_PANGO)
             if (ce.GetId() == oskToggleId) {
                 ToggleTouchKeyboard();

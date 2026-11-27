@@ -194,6 +194,7 @@ struct Document {
     uint printscale {0};
     bool scaledviewingmode {false};
     double currentviewscale {1.0};
+    int magnification {100};  // View only; never changes cell sizes or the file.
     int editfilter {0};
     bool formulasdirty {true};  // see OnIdle()
     // The variables that the last run assigned, for formulas (see Evaluator).
@@ -543,6 +544,18 @@ struct Document {
         if ((anchored || layoutys * currentviewscale > ch || layoutxs * currentviewscale > cw) &&
             selected.grid != nullptr) {
             wxRect r = selected.grid->GetRect(this, selected);
+            if (!scaledviewingmode && magnification != 100) {
+                // Convert cell bounds to scrollbar (device pixel) coordinates.
+                const int left = static_cast<int>(floor(r.x * currentviewscale));
+                const int top = static_cast<int>(floor(r.y * currentviewscale));
+                const int right = static_cast<int>(ceil((r.x + r.width) * currentviewscale));
+                const int bottom = static_cast<int>(ceil((r.y + r.height) * currentviewscale));
+                const int vx = sx - (anchored ? anchorx : 0);
+                const int vy = sy - (anchored ? anchory : 0);
+                ScrollBy(ScrollPosToShow(left, right - left, vx, cw) - vx,
+                         ScrollPosToShow(top, bottom - top, vy, ch) - vy);
+                return;
+            }
             // A selection larger than the view can't be shown whole. Show the corner that
             // shift+cursor keys extend it at instead, so the view follows its growing edge.
             if (!selected.Thin() && (r.width > cw || r.height > ch)) {
@@ -1516,6 +1529,26 @@ struct Document {
         canvas->Refresh();
     }
 
+    wxString SetMagnification(int percent, wxPoint anchor) {
+        percent = std::clamp(percent, 25, 300);
+        UpdateViewport();
+        int sx = 0, sy = 0;
+        canvas->GetViewStart(&sx, &sy);
+        const double x = (anchor.x + sx - centerx) / currentviewscale;
+        const double y = (anchor.y + sy - centery) / currentviewscale;
+        scaledviewingmode = false;
+        magnification = percent;
+        ResetAnchor();
+        UpdateLayout();
+        UpdateViewport();
+        const auto limit = MaxScroll();
+        canvas->Scroll(std::clamp(static_cast<int>(lround(x * currentviewscale + centerx - anchor.x)), 0, limit.x),
+                       std::clamp(static_cast<int>(lround(y * currentviewscale + centery - anchor.y)), 0, limit.y));
+        UpdateViewport();
+        canvas->Refresh();
+        return wxString::Format(_("Magnification: %d%%"), magnification);
+    }
+
     void UpdateLayout() {
         if (!root) return;
         // Cells may move: drop the shadow and highlight until the pointer moves again.
@@ -1554,19 +1587,21 @@ struct Document {
         double yscale = clienty / static_cast<double>(layoutys);
         currentviewscale = scaledviewingmode 
                             ? std::clamp(std::min(xscale, yscale), 1.0, 5.0)
-                            : 1.0;
+                            : magnification / 100.0;
 
-        canvas->SetVirtualSize(layoutxs * currentviewscale, layoutys * currentviewscale);
+        const int virtualx = static_cast<int>(ceil(layoutxs * currentviewscale));
+        const int virtualy = static_cast<int>(ceil(layoutys * currentviewscale));
+        canvas->SetVirtualSize(virtualx, virtualy);
         #ifdef __WXGTK__
             // When scrollbar was active before and with the set virtual size
             // is not needed anymore, a stale scrollbar artifact is left on wxGTK,
             // allowing weird scrolling. Manually reset the scrollbar to workaround
             // this bug.
         canvas->SetScrollbars(
-            layoutxs < clientx ? 0 : 1, layoutys < clienty ? 0 : 1,
-            layoutxs < clientx ? 0 : layoutxs, layoutys < clienty ? 0 : layoutys,
-            layoutxs < clientx ? 0 : gtkscrollx - max(0, gtkscrollx + clientx - layoutxs),
-            layoutys < clienty ? 0 : gtkscrolly - max(0, gtkscrolly + clienty - layoutys));
+            virtualx <= clientx ? 0 : 1, virtualy <= clienty ? 0 : 1,
+            virtualx <= clientx ? 0 : virtualx, virtualy <= clienty ? 0 : virtualy,
+            std::clamp(gtkscrollx, 0, max(0, virtualx - clientx)),
+            std::clamp(gtkscrolly, 0, max(0, virtualy - clienty)));
         #endif
     }
 
@@ -1576,6 +1611,19 @@ struct Document {
         int clientx = 0;
         int clienty = 0;
         canvas->GetClientSize(&clientx, &clienty);
+        if (!scaledviewingmode && magnification != 100) {
+            int sx = 0, sy = 0;
+            canvas->GetViewStart(&sx, &sy);
+            centerx = anchored ? anchorx : sys->centered && sx == 0
+                ? max(0, static_cast<int>((clientx - layoutxs * currentviewscale) / 2)) : 0;
+            centery = anchored ? anchory : sys->centered && sy == 0
+                ? max(0, static_cast<int>((clienty - layoutys * currentviewscale) / 2)) : 0;
+            scrollx = static_cast<int>(floor((sx - centerx) / currentviewscale));
+            scrolly = static_cast<int>(floor((sy - centery) / currentviewscale));
+            maxx = static_cast<int>(ceil((sx + clientx - centerx) / currentviewscale));
+            maxy = static_cast<int>(ceil((sy + clienty - centery) / currentviewscale));
+            return;
+        }
         if (currentviewscale > 1.0) {
             scrollx = scrolly = 0;
             maxx = clientx / currentviewscale;
@@ -1605,7 +1653,8 @@ struct Document {
     template<typename DC> void Draw(DC &dc) {
         if (!root) return;
         if (layoutxs <= 0 || layoutys <= 0) return;
-        if (currentviewscale <= 1.0) { canvas->PrepareDC(dc); }
+        const bool manualscale = !scaledviewingmode && magnification != 100;
+        if (!manualscale && currentviewscale <= 1.0) { canvas->PrepareDC(dc); }
         int oldcenterx = centerx;
         int oldcentery = centery;
         UpdateViewport();
@@ -1654,7 +1703,13 @@ struct Document {
         dc.SetBackground(wxBrush(LightColor(Background())));
         dc.Clear();
 
-        ShiftToCenter(dc);
+        if (manualscale) {
+            int sx = 0, sy = 0;
+            canvas->GetViewStart(&sx, &sy);
+            dc.SetDeviceOrigin(centerx - sx, centery - sy);
+        } else {
+            ShiftToCenter(dc);
+        }
         dc.SetUserScale(currentviewscale, currentviewscale);
         Render(dc, partial);
         if (sys->hovershadow && !hovershade.IsEmpty()) {
@@ -2726,6 +2781,7 @@ struct Document {
             }
 
             case A_SCALED:
+                magnification = 100;
                 scaledviewingmode = !scaledviewingmode;
                 UpdateLayout();
                 canvas->Refresh();

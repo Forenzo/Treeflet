@@ -4,7 +4,7 @@ struct TSCanvas : public wxScrolledCanvas {
     int mousewheelaccum {0};
     bool lastrmbwaswithctrl {false};
     wxPoint lastmousepos;
-    double zoomgesturebase {1.0};
+    double zoomgesturebase {100.0};
     // Scrolls while a selection is dragged beyond the edge of the canvas, which the pointer
     // standing still out there doesn't report motion events for.
     wxTimer autoscrolltimer;
@@ -345,29 +345,13 @@ struct TSCanvas : public wxScrolledCanvas {
     }
 
     void OnZoomGesture(wxZoomGestureEvent &ge) {
-        // A pinch maps to the same hierarchical zoom as Ctrl+mousewheel and the
-        // Zoom In / Zoom Out menu items. wxZoomGestureEvent reports a cumulative
-        // factor that is 1.0 when the gesture starts, grows as the fingers spread
-        // (zoom in) and shrinks as they pinch together (zoom out). We turn that
-        // continuous factor into discrete zoom steps each time it crosses a fixed
-        // ratio threshold, similar to how mousewheelaccum batches wheel events.
-        if (ge.IsGestureStart()) { zoomgesturebase = 1.0; }
-        double factor = ge.GetZoomFactor();
-        if (factor <= 0.0) { return; }
-        const double stepfactor = 1.4;  // pinch ratio required per zoom step
-        int steps = 0;
-        while (factor / zoomgesturebase >= stepfactor) {
-            steps++;
-            zoomgesturebase *= stepfactor;
-        }
-        while (zoomgesturebase / factor >= stepfactor) {
-            steps--;
-            zoomgesturebase /= stepfactor;
-        }
-        // Zoom at the fingers: on a touch screen, they don't move the mouse pointer.
-        if (steps != 0) {
-            sys->frame->SetStatus(
-                doc->Wheel(steps, false, true, false, true, false, ge.GetPosition()));
+        if (!doc) { return; }
+        if (ge.IsGestureStart()) { zoomgesturebase = doc->currentviewscale * 100.0; }
+        const double factor = ge.GetZoomFactor();
+        if (!std::isfinite(factor) || factor <= 0.0) { return; }
+        const int percent = static_cast<int>(lround(std::clamp(zoomgesturebase * factor, 25.0, 300.0)));
+        if (percent != doc->magnification || doc->scaledviewingmode) {
+            sys->frame->SetStatus(doc->SetMagnification(percent, ge.GetPosition()));
         }
     }
 
