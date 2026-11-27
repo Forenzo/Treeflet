@@ -29,6 +29,12 @@ jobs:
           cmake -S . -B _build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DCPACK_PACKAGING_INSTALL_PREFIX=/usr -DTREESHEETS_BUNDLE_WXWIDGETS=ON -DwxUSE_SYS_LIBS=OFF
       - name: Build and package
         run: cmake --build _build --target package -j4
+      - name: Remove Debian epoch from artifact filename
+        run: |
+          for file in _build/treesheets_*:*.deb; do
+            [ -e "$file" ] || continue
+            mv "$file" "${file/:/_}"
+          done
       - name: Upload test package (glibc, not Alpine)
         uses: actions/upload-artifact@v7
         with:
