@@ -10,6 +10,7 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --share=ipc
+  - --talk-name=sm.puri.OSK0
   - --device=dri
   - --filesystem=xdg-documents
   - --filesystem=xdg-download
