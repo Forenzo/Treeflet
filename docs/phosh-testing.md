@@ -42,3 +42,9 @@ The initial pasted /proc/bus/input/devices output ended before the actual device
 ## Status
 
 Keyboard workaround is proposed, not yet device-tested. Independent Flatpak build has been submitted to CI, not yet validated.
+
+## Confirmed follow-up diagnostics
+
+The tablet exposes Himax Touchscreen on event2 and Wacom W9019 Digitizer on event3 (separate kernel input devices). Neither libinput CLI nor evtest is installed. Kernel enumeration alone does not prove event delivery through Phoc/wxGTK. Stevia introspection confirmed SetVisible(b) and Visible (boolean). The user ran the ignore-activation setting, but its behavioral result has not yet been reported.
+
+The initial GTK-only View > Toggle on-screen keyboard implementation queries Visible then calls SetVisible with its inverse. The development Flatpak grants only sm.puri.OSK0 access. Compilation and physical tablet testing are pending. No other platforms are affected.
