@@ -1,0 +1,47 @@
+name: Touch Flatpak ARM64
+
+on:
+  push:
+    branches: [touch-dev]
+    paths:
+      - 'src/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'TS/**'
+      - 'platform/**'
+      - 'io.github.Forenzo.TreeSheetsTouch.yml'
+      - '.github/workflows/touch-flatpak.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-flatpak:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+      - name: Install Freedesktop ARM64 runtime and SDK
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive -y flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08
+      - name: Build development Flatpak
+        run: |
+          flatpak-builder --user --disable-rofiles-fuse --force-clean \
+            --state-dir="$RUNNER_TEMP/flatpak-state" --repo="$RUNNER_TEMP/flatpak-repo" \
+            "$RUNNER_TEMP/flatpak-build" io.github.Forenzo.TreeSheetsTouch.yml
+      - name: Create installable bundle
+        run: |
+          flatpak build-bundle --arch=aarch64 --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo \
+            "$RUNNER_TEMP/flatpak-repo" "$RUNNER_TEMP/TreeSheets-Touch-aarch64.flatpak" \
+            io.github.Forenzo.TreeSheetsTouch master
+      - name: Upload development bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: treesheets-touch-flatpak-aarch64
+          path: ${{ runner.temp }}/TreeSheets-Touch-aarch64.flatpak
+          if-no-files-found: error
