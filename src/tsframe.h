@@ -103,6 +103,46 @@ struct TSFrame : wxFrame {
     };
     std::vector<ToolbarIcon> toolbaricons;
     std::map<wxString, wxString> menustrings;
+    #if defined(__WXGTK3__) && defined(TREESHEETS_USE_PANGO)
+        wxWindowIDRef oskToggleId {wxWindow::NewControlId()};
+
+        void ToggleTouchKeyboard() {
+            // Use the actual Stevia visibility, not an application-local toggle state.
+            GError *error = nullptr;
+            GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, &error);
+            if (bus == nullptr) {
+                if (error != nullptr) { g_error_free(error); }
+                SetStatus(_("On-screen keyboard service is unavailable."));
+                return;
+            }
+            GVariant *reply = g_dbus_connection_call_sync(
+                bus, "sm.puri.OSK0", "/sm/puri/OSK0",
+                "org.freedesktop.DBus.Properties", "Get",
+                g_variant_new("(ss)", "sm.puri.OSK0", "Visible"),
+                G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NO_AUTO_START, 1000, nullptr, &error);
+            bool success = false;
+            if (reply != nullptr) {
+                GVariant *visible = nullptr;
+                g_variant_get(reply, "(v)", &visible);
+                if (g_variant_is_of_type(visible, G_VARIANT_TYPE_BOOLEAN)) {
+                    GVariant *result = g_dbus_connection_call_sync(
+                        bus, "sm.puri.OSK0", "/sm/puri/OSK0", "sm.puri.OSK0", "SetVisible",
+                        g_variant_new("(b)", !g_variant_get_boolean(visible)),
+                        G_VARIANT_TYPE("()"), G_DBUS_CALL_FLAGS_NO_AUTO_START, 1000, nullptr, &error);
+                    if (result != nullptr) {
+                        success = true;
+                        g_variant_unref(result);
+                    }
+                }
+                g_variant_unref(visible);
+                g_variant_unref(reply);
+            }
+            if (error != nullptr) { g_error_free(error); }
+            g_object_unref(bus);
+            SetStatus(success ? _("On-screen keyboard toggled.")
+                              : _("On-screen keyboard service is unavailable."));
+        }
+    #endif
 
     TSFrame(TSApp *_app)
         : wxFrame((wxFrame *)nullptr, wxID_ANY, "TreeSheets", wxDefaultPosition, wxDefaultSize,
@@ -719,6 +759,9 @@ struct TSFrame : wxFrame {
                  _("&Scaled Presentation View") + "\tF12", "", wxITEM_CHECK);
                  #endif
         viewmenu->AppendSeparator();
+        #if defined(__WXGTK3__) && defined(TREESHEETS_USE_PANGO)
+            viewmenu->Append(oskToggleId, _("Toggle on-screen keyboard"));
+        #endif
         viewmenu->AppendSubMenu(scrollmenu, _("Scroll Sheet"));
         viewmenu->AppendSubMenu(filtermenu, _("Filter"));
 
@@ -1535,6 +1578,12 @@ struct TSFrame : wxFrame {
     }
 
     void OnMenu(wxCommandEvent &ce) {
+        #if defined(__WXGTK3__) && defined(TREESHEETS_USE_PANGO)
+            if (ce.GetId() == oskToggleId) {
+                ToggleTouchKeyboard();
+                return;
+            }
+        #endif
         auto *canvas = GetCurrentTab();
         if (canvas == nullptr) { return; }
         auto *focus = wxWindow::FindFocus();
