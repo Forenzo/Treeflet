@@ -5,6 +5,141 @@ struct TSCanvas : public wxScrolledCanvas {
     bool lastrmbwaswithctrl {false};
     wxPoint lastmousepos;
     double zoomgesturebase {100.0};
+    bool inkActive = false, inkErase = false;
+    Cell *inkCell = nullptr;
+    Image *inkImage = nullptr;
+    touchink::Drawing inkDrawing;
+    wxRect inkRect;
+    touchink::Point inkLast {0,0};
+    bool inkChanged = false;
+
+    // Map the selected image's actual logical origin, as in Text::Render,
+    // to window coordinates. Only ordinary magnification is supported here.
+    wxRect InkBounds(Cell *cell) {
+        if (!doc || !cell || cell->tiny || !cell->text.image ||
+            doc->scaledviewingmode || !doc->currentdrawroot) return {};
+        int x = doc->hierarchysize, y = doc->hierarchysize;
+        auto *p = cell;
+        while (p && p != doc->currentdrawroot) {
+            if (!p->parent || !p->parent->GridShown(doc.get())) return {};
+            x += p->ox; y += p->oy;
+            p = p->parent;
+        }
+        if (p != doc->currentdrawroot) return {};
+        int w = 0, h = 0;
+        System::ImageSize(cell->text.DisplayImage(), w, h);
+        if (w <= 0 || h <= 0) return {};
+        x += 1 + g_margin_extra;
+        y += cell->ycenteroff + (cell->tys - h) / 2 + g_margin_extra;
+        doc->UpdateViewport();
+        int sx = 0, sy = 0;
+        GetViewStart(&sx, &sy);
+        double scale = doc->currentviewscale;
+        return {wxRound(x * scale) + doc->centerx - sx,
+                wxRound(y * scale) + doc->centery - sy,
+                wxRound(w * scale), wxRound(h * scale)};
+    }
+
+    bool InlineTargetValid() {
+        return doc && inkCell && doc->selected.GetCell() == inkCell &&
+               !doc->MultiSel() && inkCell->text.image == inkImage &&
+               InkBounds(inkCell) == inkRect;
+    }
+    touchink::Point InkPoint(wxPoint pos) const {
+        return {std::clamp(static_cast<int>((pos.x-inkRect.x) *
+                    static_cast<double>(inkDrawing.paper_width) / inkRect.width),
+                    0, inkDrawing.paper_width-1),
+                std::clamp(static_cast<int>((pos.y-inkRect.y) *
+                    static_cast<double>(inkDrawing.paper_height) / inkRect.height),
+                    0, inkDrawing.paper_height-1)};
+    }
+    void InlineSample(touchink::Point p) {
+        if (inkErase) {
+            auto n = inkDrawing.size();
+            std::erase_if(inkDrawing, [&](const auto &s) { return touchink::Hits(s, p); });
+            inkChanged |= n != inkDrawing.size();
+        } else if (!inkDrawing.empty() && touchink::PointCount(inkDrawing) < touchink::max_points) {
+            auto &v = inkDrawing.back().points;
+            if (v.empty() || v.back().x != p.x || v.back().y != p.y) {
+                v.push_back(p);
+                inkChanged = true;
+            }
+        }
+    }
+    void CancelInlineStroke() {
+        if (!inkActive) return;
+        inkActive = false;
+        inkCell = nullptr;
+        inkImage = nullptr;
+        inkDrawing = touchink::Drawing{};
+        if (HasCapture()) ReleaseMouse();
+        Refresh(false);
+    }
+    bool BeginInlineStroke(wxMouseEvent &me) {
+        if (!frame->inlineInk || me.CmdDown() || me.ShiftDown() || me.AltDown() ||
+            !doc || doc->MultiSel()) return false;
+        auto *cell = doc->selected.GetCell();
+        if (!cell || !cell->text.image || cell->text.image->type != 'I') return false;
+        auto r = InkBounds(cell);
+        if (r.width < 1 || r.height < 1 || !r.Contains(me.GetPosition())) return false;
+        touchink::Drawing drawing;
+        if (!touchink::Extract(cell->text.image->data, drawing)) return false;
+        if (!frame->inlineEraser && (drawing.size() >= touchink::max_strokes ||
+            touchink::PointCount(drawing) >= touchink::max_points)) return true;
+        doc->selected.ExitEdit(doc.get());
+        pressedoncanvas = false;
+        autoscrolltimer.Stop();
+        inkDrawing = std::move(drawing);
+        inkCell = cell; inkImage = cell->text.image; inkRect = r;
+        inkErase = frame->inlineEraser; inkActive = true; inkChanged = false;
+        if (!inkErase) inkDrawing.push_back({0x173b75, 3, {}});
+        inkLast = InkPoint(me.GetPosition());
+        InlineSample(inkLast);
+        CaptureMouse();
+        Refresh(false);
+        return true;
+    }
+    void MoveInlineStroke(wxMouseEvent &me) {
+        if (!InlineTargetValid() || !inkRect.Contains(me.GetPosition())) {
+            // Outside the paper, do not clamp or draw along its edge.
+            CancelInlineStroke();
+            return;
+        }
+        auto p = InkPoint(me.GetPosition());
+        if (inkErase) {
+            // Sample along a fast eraser movement, not only at event endpoints.
+            int steps = std::max(1, std::max(std::abs(p.x-inkLast.x),
+                                            std::abs(p.y-inkLast.y)) / 6);
+            for (int i=1; i<=steps; ++i)
+                InlineSample({inkLast.x+(p.x-inkLast.x)*i/steps,
+                              inkLast.y+(p.y-inkLast.y)*i/steps});
+        } else InlineSample(p);
+        inkLast = p;
+        Refresh(false);
+    }
+    void FinishInlineStroke(wxMouseEvent &me) {
+        MoveInlineStroke(me);
+        if (!inkActive) return;
+        if (inkChanged && InlineTargetValid()) {
+            auto png = TouchInkPanel::MakePreview(inkDrawing);
+            if (!png.empty()) {
+                auto *cell = inkCell;
+                inkImage->Display();
+                double scale = inkImage->display_scale;
+                if (inkImage->pixel_width > 0)
+                    scale *= inkDrawing.paper_width * 2.0 / inkImage->pixel_width;
+                cell->AddUndo(doc.get());
+                cell->text.image = Document::NewImage(scale, std::move(png), 'I');
+                cell->ResetLayout();
+                CancelInlineStroke();
+                doc->UpdateLayout();
+                Refresh(false);
+                return;
+            }
+            frame->SetStatus(_("Could not encode inline stroke."));
+        }
+        CancelInlineStroke();
+    }
     // Scrolls while a selection is dragged beyond the edge of the canvas, which the pointer
     // standing still out there doesn't report motion events for.
     wxTimer autoscrolltimer;
@@ -41,6 +176,9 @@ struct TSCanvas : public wxScrolledCanvas {
         Bind(wxEVT_TIMER, &TSCanvas::OnAutoScroll, this);
         Bind(wxEVT_LEFT_DOWN, &TSCanvas::OnLeftDown, this);
         Bind(wxEVT_LEFT_UP, &TSCanvas::OnLeftUp, this);
+        Bind(wxEVT_MOUSE_CAPTURE_LOST, [this](wxMouseCaptureLostEvent &) {
+            CancelInlineStroke();
+        });
         Bind(wxEVT_RIGHT_DOWN, &TSCanvas::OnRightDown, this);
         Bind(wxEVT_LEFT_DCLICK, &TSCanvas::OnLeftDoubleClick, this);
         Bind(wxEVT_CHAR, &TSCanvas::OnChar, this);
@@ -75,11 +213,32 @@ struct TSCanvas : public wxScrolledCanvas {
         // Layout already supplies our bounds. Avoid measuring text again after drawing it.
         dc.DisableAutomaticBoundingBoxUpdates();
         doc->Draw(dc);
+        if (inkActive && InlineTargetValid()) {
+            // Draw the live vector preview over the old PNG, in device coordinates.
+            dc.SetUserScale(1.0, 1.0);
+            dc.SetDeviceOrigin(0, 0);
+            std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
+            if (gc) {
+                gc->Clip(inkRect.x, inkRect.y, inkRect.width, inkRect.height);
+                gc->SetPen(*wxTRANSPARENT_PEN);
+                gc->SetBrush(*wxWHITE_BRUSH);
+                gc->DrawRectangle(inkRect.x, inkRect.y, inkRect.width, inkRect.height);
+                gc->Translate(inkRect.x, inkRect.y);
+                gc->Scale(inkRect.width / static_cast<double>(inkDrawing.paper_width),
+                          inkRect.height / static_cast<double>(inkDrawing.paper_height));
+                TouchInkPanel::RenderSmooth(*gc, inkDrawing);
+            }
+        }
         // Don't touch other widgets such as the status bar from here: on GTK their update
         // redraws them synchronously from within this draw handler and crashes in cairo.
     };
 
     void OnMotion(wxMouseEvent &me) {
+        if (inkActive) {
+            if (me.LeftIsDown()) MoveInlineStroke(me);
+            else CancelInlineStroke();
+            return;
+        }
         auto beyondedge = DragsBeyondEdge(me);
         wxInfoDC dc(this);
         if (!beyondedge) { doc->UpdateHover(dc, me.GetX(), me.GetY()); }
@@ -196,6 +355,7 @@ struct TSCanvas : public wxScrolledCanvas {
     }
 
     void OnLeftDown(wxMouseEvent &me) {
+        if (BeginInlineStroke(me)) return;
         AltWithMouse(me);
         #ifndef __WXMSW__
         // seems to not want to give the canvas focus otherwise (thinks its already in focus
@@ -224,6 +384,7 @@ struct TSCanvas : public wxScrolledCanvas {
     }
 
     void OnLeftUp(wxMouseEvent &me) {
+        if (inkActive) { FinishInlineStroke(me); return; }
         AltWithMouse(me);
         pressedoncanvas = false;
         doc->knobdrag = false;
@@ -238,6 +399,7 @@ struct TSCanvas : public wxScrolledCanvas {
     }
 
     void OnRightDown(wxMouseEvent &me) {
+        CancelInlineStroke();
         AltWithMouse(me);
         SetFocus();
         pressedoncanvas = true;
@@ -249,6 +411,8 @@ struct TSCanvas : public wxScrolledCanvas {
     }
 
     void OnLeftDoubleClick(wxMouseEvent &me) {
+        if (inkActive) return;
+        if (BeginInlineStroke(me)) return;
         wxInfoDC dc(this);
         doc->UpdateHover(dc, me.GetX(), me.GetY());
         auto *cell = doc->hover.GetCell();
@@ -270,6 +434,7 @@ struct TSCanvas : public wxScrolledCanvas {
     }
 
     void OnKeyDown(wxKeyEvent &ke) {
+        if (inkActive) { CancelInlineStroke(); return; }
         #ifdef __WXGTK__
             // Char events can't tell CTRL+TAB from CTRL+I (see Document::Key()), and letting GTK
             // have it moves the focus away from the canvas.
@@ -298,6 +463,7 @@ struct TSCanvas : public wxScrolledCanvas {
         ke.Skip();
     }
     void OnKillFocus(wxFocusEvent &fe) {
+        CancelInlineStroke();
         if (doc) {
             doc->FlushPendingLayout();
             doc->EndFoldPeek();
@@ -333,6 +499,7 @@ struct TSCanvas : public wxScrolledCanvas {
     }
 
     void OnMouseWheel(wxMouseEvent &me) {
+        CancelInlineStroke();
         AltWithMouse(me);
         bool ctrl = me.CmdDown();
         bool fontsize = ctrl && me.ShiftDown() && me.AltDown();
@@ -359,6 +526,7 @@ struct TSCanvas : public wxScrolledCanvas {
     }
 
     void OnZoomGesture(wxZoomGestureEvent &ge) {
+        CancelInlineStroke();
         if (!doc) { return; }
         if (ge.IsGestureStart()) { zoomgesturebase = doc->currentviewscale * 100.0; }
         const double factor = ge.GetZoomFactor();
@@ -370,6 +538,7 @@ struct TSCanvas : public wxScrolledCanvas {
     }
 
     void OnSize(wxSizeEvent &se) {
+        CancelInlineStroke();
         doc->ResetAnchor();
         doc->UpdateLayout();
         Refresh();

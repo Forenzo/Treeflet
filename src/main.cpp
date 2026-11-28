@@ -413,6 +413,7 @@ struct treesheets {
     #include "system.h"
 
     #include "wxtools.h"
+    #include "touchink_dialog.h"
     #include "tscanvas.h"
     #include "tsframe.h"
     #ifdef TS_AGENT_SERVER

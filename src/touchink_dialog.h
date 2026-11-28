@@ -164,7 +164,8 @@ struct TouchInkPanel : wxPanel {
             }
         }
     }
-    touchink::Bytes Preview() const {
+    touchink::Bytes Preview() const { return MakePreview(drawing); }
+    static touchink::Bytes MakePreview(const touchink::Drawing &drawing) {
         // Higher-resolution preview, same logical ink coordinates and same displayed size.
         wxBitmap bitmap(drawing.paper_width * 2, drawing.paper_height * 2, 24);
         if (!bitmap.IsOk()) return {};

@@ -1,4 +1,3 @@
-#include "touchink_dialog.h"
 
 // Text control for the toolbar: on Windows, menu accelerators (LEFT, HOME, BACK, CTRL+A, ...) are
 // translated before the focused control sees the key. Opting out of message pre-processing for
@@ -109,6 +108,30 @@ struct TSFrame : wxFrame {
     wxWindowIDRef magnifyOutId {wxWindow::NewControlId()};
     wxWindowIDRef magnifyResetId {wxWindow::NewControlId()};
     wxWindowIDRef drawingCellId {wxWindow::NewControlId()};
+    wxWindowIDRef blankInkId {wxWindow::NewControlId()};
+    wxWindowIDRef inlineInkId {wxWindow::NewControlId()};
+    wxWindowIDRef inlineEraserId {wxWindow::NewControlId()};
+    bool inlineInk = false, inlineEraser = false;
+
+    void InsertBlankDrawing() {
+        auto *tab = GetCurrentTab();
+        if (!tab || !tab->doc) return;
+        auto *doc = tab->doc.get();
+        auto *cell = doc->selected.GetCell();
+        if (!cell || doc->MultiSel() || cell->text.image) {
+            SetStatus(_("Select one cell without an image."));
+            return;
+        }
+        auto png = TouchInkPanel::MakePreview(touchink::Drawing{});
+        if (png.empty()) { SetStatus(_("Could not encode drawing.")); return; }
+        cell->AddUndo(doc);
+        cell->text.image = Document::NewImage(4.0, std::move(png), 'I');
+        cell->ResetLayout();
+        doc->selected.ExitEdit(doc);
+        doc->UpdateLayout();
+        tab->Refresh();
+        SetStatus(_("Blank drawing inserted. Enable inline pen to write."));
+    }
     wxWindowIDRef compactToolbarId {wxWindow::NewControlId()};
     bool compactToolbars {false};
 
@@ -994,6 +1017,12 @@ struct TSFrame : wxFrame {
         auto *drawmenu = new wxMenu();
         drawmenu->Append(drawingCellId, _("Edit drawing cell..."),
                          _("Create or edit handwritten ink in the selected cell"));
+        drawmenu->Append(blankInkId, _("Insert blank drawing cell"));
+        drawmenu->AppendSeparator();
+        drawmenu->AppendCheckItem(inlineInkId, _("Inline pen mode"),
+                                  _("Write directly in selected drawing cells"));
+        drawmenu->AppendCheckItem(inlineEraserId, _("Inline eraser"),
+                                  _("Erase entire strokes when inline pen mode is active"));
         menubar->Append(drawmenu, _("&Draw"));
         menubar->Append(viewmenu, _("&View"));
         menubar->Append(optmenu, _("&Options"));
@@ -1646,7 +1675,22 @@ struct TSFrame : wxFrame {
     }
 
     void OnMenu(wxCommandEvent &ce) {
+        if (auto *tab = GetCurrentTab()) tab->CancelInlineStroke();
         if (ce.GetId() == drawingCellId) { EditDrawingCell(); return; }
+        if (ce.GetId() == blankInkId) { InsertBlankDrawing(); return; }
+        if (ce.GetId() == inlineInkId || ce.GetId() == inlineEraserId) {
+            if (ce.GetId() == inlineInkId) inlineInk = ce.IsChecked();
+            else {
+                inlineEraser = ce.IsChecked();
+                if (inlineEraser) inlineInk = true;
+            }
+            GetMenuBar()->Check(inlineInkId, inlineInk);
+            GetMenuBar()->Check(inlineEraserId, inlineEraser);
+            SetStatus(!inlineInk ? _("Inline pen off.") : inlineEraser ?
+                      _("Inline eraser: drag within a selected drawing.") :
+                      _("Inline pen: write inside a selected drawing cell."));
+            return;
+        }
         if (ce.GetId() == compactToolbarId) {
             if (!IsFullScreen()) {
                 compactToolbars = ce.IsChecked();
