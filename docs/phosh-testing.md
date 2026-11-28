@@ -48,3 +48,15 @@ Keyboard workaround is proposed, not yet device-tested. Independent Flatpak buil
 The tablet exposes Himax Touchscreen on event2 and Wacom W9019 Digitizer on event3 (separate kernel input devices). Neither libinput CLI nor evtest is installed. Kernel enumeration alone does not prove event delivery through Phoc/wxGTK. Stevia introspection confirmed SetVisible(b) and Visible (boolean). The user ran the ignore-activation setting, but its behavioral result has not yet been reported.
 
 The initial GTK-only View > Toggle on-screen keyboard implementation queries Visible then calls SetVisible with its inverse. The development Flatpak grants only sm.puri.OSK0 access. Compilation and physical tablet testing are pending. No other platforms are affected.
+
+## Confirmed keyboard workaround — 2026-11-28
+
+On the SM-T575, WAYLAND_DEBUG showed xdg_toplevel.set_app_id("TreeSheets"), even though the sandbox ID is io.github.Forenzo.TreeSheetsTouch. Adding the exact case-sensitive legacy window ID to Stevia's ignore-activation list resolved automatic keyboard activation according to the physical tablet test.
+
+For the original starting list on this device:
+
+```sh
+gsettings set mobi.phosh.osk ignore-activation "['org.gnome.Calculator', 'com.strlen.TreeSheets', 'io.github.Forenzo.TreeSheetsTouch', 'TreeSheets']"
+```
+
+Preserve other existing entries on different installations. Commit 13bb89c attempts to align the GTK program name with the Flatpak ID; its actual Wayland identity still needs verification on the tablet. The old ID exception may also affect stock TreeSheets. No global keyboard disabling is required.
