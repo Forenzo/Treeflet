@@ -251,6 +251,19 @@ struct TSCanvas : public wxScrolledCanvas {
     void OnLeftDoubleClick(wxMouseEvent &me) {
         wxInfoDC dc(this);
         doc->UpdateHover(dc, me.GetX(), me.GetY());
+        auto *cell = doc->hover.GetCell();
+        if (!me.CmdDown() && !me.ShiftDown() && !me.AltDown() &&
+            cell && cell == doc->selected.GetCell() && !doc->MultiSel() &&
+            cell->text.image && cell->text.image->type == 'I' &&
+            touchink::ContainsInkChunk(cell->text.image->data)) {
+            pressedoncanvas = false;
+            autoscrolltimer.Stop();
+            // Avoid entering a modal editor inside the mouse event handler.
+            CallAfter([this]() {
+                if (frame && frame->GetCurrentTab() == this) frame->EditDrawingCell();
+            });
+            return;
+        }
         doc->DoubleClick(me.CmdDown(), me.ShiftDown());
         sys->frame->UpdateStatus(doc->selected, true);
         Refresh();

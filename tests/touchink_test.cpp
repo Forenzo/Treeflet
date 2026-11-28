@@ -24,4 +24,20 @@ int main() {
     for (size_t n=0;n<8;++n) assert(!ContainsInkChunk(Bytes(n,0)));
     assert(Hits(original[0],{55,110})); assert(!Hits(original[0],{799,0}));
     assert(Decode(Encode({}),recovered) && recovered.empty());
+    assert(Get32(Encode(original),0)==1);
+    auto larger=original;
+    assert(ResizePaper(larger,800,1000));
+    assert(larger[0].points[1].y==200);
+    larger.push_back({0,3,{{20,950}}});
+    auto v2=Encode(larger);
+    assert(Get32(v2,0)==2 && Decode(v2,recovered));
+    assert(recovered.paper_width==800 && recovered.paper_height==1000);
+    assert(recovered.back().points[0].y==950);
+    assert(!ResizePaper(larger,800,500));
+    assert(larger.paper_height==1000);
+    assert(!ResizePaper(larger,1600,1600));
+    auto badsize=v2; badsize[8]=255; assert(!Decode(badsize,recovered));
+    auto truncated=v2; truncated.resize(12); assert(!Decode(truncated,recovered));
+    assert(Decode(Encode(original),recovered));
+    assert(recovered.paper_width==800 && recovered.paper_height==500);
 }

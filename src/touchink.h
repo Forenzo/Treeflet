@@ -18,7 +18,24 @@ struct Stroke {
     int thickness = 3;
     std::vector<Point> points;
 };
-using Drawing = std::vector<Stroke>;
+struct Drawing : std::vector<Stroke> {
+    using std::vector<Stroke>::vector;
+    int paper_width = width, paper_height = height;
+};
+constexpr int min_dimension = 100, max_dimension = 1600;
+inline bool ValidPaper(int w, int h) {
+    return w >= min_dimension && h >= min_dimension &&
+           w <= max_dimension && h <= max_dimension && w * h <= 1600000;
+}
+inline bool ResizePaper(Drawing &d, int w, int h) {
+    if (!ValidPaper(w, h)) return false;
+    for (const auto &s : d)
+        for (const auto &p : s.points)
+            if (p.x < 0 || p.y < 0 || p.x >= w || p.y >= h) return false;
+    d.paper_width = w;
+    d.paper_height = h;
+    return true;
+}
 
 inline void Put32(Bytes &out, uint32_t value) {
     for (int shift : {24, 16, 8, 0}) out.push_back(static_cast<uint8_t>(value >> shift));
@@ -43,17 +60,20 @@ inline size_t PointCount(const Drawing &d) {
     return n;
 }
 inline Bytes Encode(const Drawing &d) {
-    if (d.size() > max_strokes || PointCount(d) > max_points) return {};
+    if (d.size() > max_strokes || PointCount(d) > max_points ||
+        !ValidPaper(d.paper_width, d.paper_height)) return {};
     Bytes b;
-    Put32(b, 1);  // payload version, fixed 800 x 500 logical canvas
+    bool legacy = d.paper_width == width && d.paper_height == height;
+    Put32(b, legacy ? 1 : 2);
     Put32(b, static_cast<uint32_t>(d.size()));
+    if (!legacy) { Put32(b, d.paper_width); Put32(b, d.paper_height); }
     for (const auto &s : d) {
         if (s.points.empty() || s.thickness < 1 || s.thickness > 32 || s.rgb > 0xffffff) return {};
         Put32(b, s.rgb);
         Put32(b, s.thickness);
         Put32(b, static_cast<uint32_t>(s.points.size()));
         for (const auto &p : s.points) {
-            if (p.x < 0 || p.x >= width || p.y < 0 || p.y >= height) return {};
+            if (p.x < 0 || p.x >= d.paper_width || p.y < 0 || p.y >= d.paper_height) return {};
             Put32(b, p.x);
             Put32(b, p.y);
         }
@@ -61,9 +81,20 @@ inline Bytes Encode(const Drawing &d) {
     return b;
 }
 inline bool Decode(const Bytes &b, Drawing &out) {
-    if (b.size() < 8 || Get32(b, 0) != 1 || Get32(b, 4) > max_strokes) return false;
+    if (b.size() < 8 || Get32(b, 4) > max_strokes) return false;
+    auto version = Get32(b, 0);
+    if (version != 1 && version != 2) return false;
     Drawing decoded;
     size_t pos = 8, total = 0;
+    if (version == 2) {
+        if (b.size() < 16) return false;
+        auto w = Get32(b, 8), h = Get32(b, 12);
+        if (w > max_dimension || h > max_dimension ||
+            !ValidPaper(static_cast<int>(w), static_cast<int>(h))) return false;
+        decoded.paper_width = static_cast<int>(w);
+        decoded.paper_height = static_cast<int>(h);
+        pos = 16;
+    }
     for (uint32_t i = 0; i < Get32(b, 4); ++i) {
         if (b.size() - pos < 12) return false;
         Stroke s;
@@ -76,7 +107,8 @@ inline bool Decode(const Bytes &b, Drawing &out) {
         total += count;
         for (uint32_t j = 0; j < count; ++j) {
             auto x = Get32(b, pos), y = Get32(b, pos + 4);
-            if (x >= width || y >= height) return false;
+            if (x >= static_cast<uint32_t>(decoded.paper_width) ||
+                y >= static_cast<uint32_t>(decoded.paper_height)) return false;
             s.points.push_back({static_cast<int>(x), static_cast<int>(y)});
             pos += 8;
         }
@@ -135,7 +167,7 @@ inline bool Extract(const Bytes &png, Drawing &out) {
         size_t n = Get32(png, pos);
         if (n > png.size() - pos - 12) return false;
         if (IsType(png, pos + 4, ink_type)) {
-            if (n > 8 + 12 * max_strokes + 8 * max_points ||
+            if (n > 16 + 12 * max_strokes + 8 * max_points ||
                 Crc(png, pos + 4, n + 4) != Get32(png, pos + 8 + n)) return false;
             return Decode(Bytes(png.begin() + pos + 8, png.begin() + pos + 8 + n), out);
         }

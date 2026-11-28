@@ -137,17 +137,19 @@ struct TSFrame : wxFrame {
             SetStatus(_("This cell already contains a regular image. Select another cell."));
             return;
         }
+        const int oldPaperWidth = drawing.paper_width;
         TouchInkDialog dlg(this, std::move(drawing));
         if (dlg.ShowModal() != wxID_OK) return;
         auto png = dlg.paper->Preview();
         if (png.empty()) { SetStatus(_("Could not encode drawing.")); return; }
-        // Preserve the displayed width when regenerating a legacy 800px preview.
+        // Preserve logical ink scale (rather than total width) when paper expands
+        // or a legacy low-resolution preview is regenerated.
         double scale = 4.0;
         if (cell->text.image) {
             auto *old = cell->text.image;
             old->Display();
             if (old->pixel_width > 0)
-                scale = old->display_scale * (touchink::width * 2.0 / old->pixel_width);
+                scale = old->display_scale * (oldPaperWidth * 2.0 / old->pixel_width);
         }
         cell->AddUndo(doc);
         cell->text.image = Document::NewImage(scale, std::move(png), 'I');

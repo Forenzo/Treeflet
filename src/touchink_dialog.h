@@ -22,7 +22,7 @@ struct TouchInkPanel : wxPanel {
             dc.SetPen(*wxTRANSPARENT_PEN);
             dc.SetBrush(*wxWHITE_BRUSH);
             dc.DrawRectangle(r);
-            const double scale = r.width / static_cast<double>(touchink::width);
+            const double scale = r.width / static_cast<double>(drawing.paper_width);
             std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
             if (gc) {
                 gc->Clip(r.x, r.y, r.width, r.height);
@@ -62,17 +62,17 @@ struct TouchInkPanel : wxPanel {
     }
     wxRect Paper() const {
         auto s = GetClientSize();
-        double scale = std::min(s.x / static_cast<double>(touchink::width),
-                                s.y / static_cast<double>(touchink::height));
-        int w = static_cast<int>(touchink::width * scale);
-        int h = static_cast<int>(touchink::height * scale);
+        double scale = std::min(s.x / static_cast<double>(drawing.paper_width),
+                                s.y / static_cast<double>(drawing.paper_height));
+        int w = static_cast<int>(drawing.paper_width * scale);
+        int h = static_cast<int>(drawing.paper_height * scale);
         return {(s.x-w)/2, (s.y-h)/2, w, h};
     }
     touchink::Point ToPoint(wxPoint p) const {
         auto r = Paper();
-        double scale = std::max(1, r.width) / static_cast<double>(touchink::width);
-        return {std::clamp(static_cast<int>((p.x-r.x)/scale), 0, touchink::width-1),
-                std::clamp(static_cast<int>((p.y-r.y)/scale), 0, touchink::height-1)};
+        double scale = std::max(1, r.width) / static_cast<double>(drawing.paper_width);
+        return {std::clamp(static_cast<int>((p.x-r.x)/scale), 0, drawing.paper_width-1),
+                std::clamp(static_cast<int>((p.y-r.y)/scale), 0, drawing.paper_height-1)};
     }
     void Remember() {
         if (history.size() >= 12) history.erase(history.begin());
@@ -84,6 +84,16 @@ struct TouchInkPanel : wxPanel {
         history.pop_back();
         points = touchink::PointCount(drawing);
         Refresh(false);
+    }
+    bool ChangePaperSize(int w, int h) {
+        if (active) return false;
+        auto resized = drawing;
+        if (!touchink::ResizePaper(resized, w, h)) return false;
+        if (w == drawing.paper_width && h == drawing.paper_height) return true;
+        Remember();
+        drawing = std::move(resized);
+        Refresh(false);
+        return true;
     }
     void ClearInk() {
         if (active || drawing.empty()) return;
@@ -156,7 +166,7 @@ struct TouchInkPanel : wxPanel {
     }
     touchink::Bytes Preview() const {
         // Higher-resolution preview, same logical ink coordinates and same displayed size.
-        wxBitmap bitmap(touchink::width * 2, touchink::height * 2, 24);
+        wxBitmap bitmap(drawing.paper_width * 2, drawing.paper_height * 2, 24);
         if (!bitmap.IsOk()) return {};
         {
             wxMemoryDC dc(bitmap);
@@ -199,13 +209,44 @@ struct TouchInkDialog : wxDialog {
         tools->Add(picker, 0, wxALL | wxALIGN_CENTER_VERTICAL, 2);
         tools->Add(size, 0, wxALL | wxALIGN_CENTER_VERTICAL, 2);
         outer->Add(tools, 0, wxEXPAND);
+        auto *paperTools = new wxBoxSizer(wxHORIZONTAL);
+        auto *resize = new wxButton(this, wxID_ANY, _("Paper size..."));
+        paperTools->Add(resize, 0, wxALL, 2);
+        auto *paperSize = new wxStaticText(this, wxID_ANY, wxEmptyString);
+        paperTools->Add(paperSize, 0, wxALL | wxALIGN_CENTER_VERTICAL, 4);
+        outer->Add(paperTools, 0, wxEXPAND);
         paper = new TouchInkPanel(this, std::move(initial));
+        auto updateSize = [this, paperSize]() {
+            paperSize->SetLabel(wxString::Format("%d x %d", paper->drawing.paper_width,
+                                               paper->drawing.paper_height));
+            Layout();
+        };
+        updateSize();
+        resize->Bind(wxEVT_BUTTON, [this, updateSize](wxCommandEvent &) {
+            auto w = wxGetNumberFromUser(_("Set the logical paper width."), _("Width"),
+                _("Paper size"), paper->drawing.paper_width, touchink::min_dimension,
+                touchink::max_dimension, this);
+            if (w < 0) return;
+            auto h = wxGetNumberFromUser(_("Set the logical paper height."), _("Height"),
+                _("Paper size"), paper->drawing.paper_height, touchink::min_dimension,
+                touchink::max_dimension, this);
+            if (h < 0) return;
+            if (!paper->ChangePaperSize(static_cast<int>(w), static_cast<int>(h))) {
+                wxMessageBox(_("The size would crop existing ink or exceed the paper area limit."),
+                             _("Paper size"), wxOK | wxICON_INFORMATION, this);
+                return;
+            }
+            updateSize();
+        });
         outer->Add(paper, 1, wxEXPAND | wxALL, 4);
         outer->Add(CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 4);
         SetSizer(outer);
         pen->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { paper->eraser = false; });
         erase->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { paper->eraser = true; });
-        undo->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { paper->UndoStroke(); });
+        undo->Bind(wxEVT_BUTTON, [this, updateSize](wxCommandEvent &) {
+            paper->UndoStroke();
+            updateSize();
+        });
         clear->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { paper->ClearInk(); });
         picker->Bind(wxEVT_COLOURPICKER_CHANGED, [this](wxColourPickerEvent &e) {
             auto c = e.GetColour();
