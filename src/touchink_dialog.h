@@ -7,7 +7,7 @@ struct TouchInkPanel : wxPanel {
     std::vector<touchink::Drawing> history;
     uint32_t colour = 0x173b75;
     int thickness = 3;
-    bool eraser = false, active = false;
+    bool eraser = false, highlighter = false, active = false;
     size_t points = 0;
 
     TouchInkPanel(wxWindow *parent, touchink::Drawing initial)
@@ -45,7 +45,13 @@ struct TouchInkPanel : wxPanel {
             CaptureMouse();
             auto p = ToPoint(e.GetPosition());
             if (eraser) Erase(p);
-            else { drawing.push_back({colour, thickness, {p}}); ++points; }
+            else {
+                drawing.push_back(highlighter ?
+                    touchink::Stroke{touchink::highlighter_rgb, touchink::highlighter_width,
+                                     {p}, touchink::highlighter_opacity} :
+                    touchink::Stroke{colour, thickness, {p}});
+                ++points;
+            }
             Refresh(false);
         });
         Bind(wxEVT_MOTION, [this](wxMouseEvent &e) {
@@ -120,7 +126,11 @@ struct TouchInkPanel : wxPanel {
     static void Render(wxDC &dc, const touchink::Drawing &d) {
         for (const auto &s : d) {
             if (s.points.empty()) continue;
-            wxColour col((s.rgb >> 16) & 255, (s.rgb >> 8) & 255, s.rgb & 255);
+            auto blend = [&](unsigned channel) {
+                return (channel * s.opacity + 255u * (255u-s.opacity)) / 255u;
+            };
+            wxColour col(blend((s.rgb >> 16) & 255), blend((s.rgb >> 8) & 255),
+                         blend(s.rgb & 255));
             wxPen pen(col, s.thickness);
             pen.SetCap(wxCAP_ROUND);
             pen.SetJoin(wxJOIN_ROUND);
@@ -140,7 +150,7 @@ struct TouchInkPanel : wxPanel {
         gc.SetAntialiasMode(wxANTIALIAS_DEFAULT);
         for (const auto &s : d) {
             if (s.points.empty()) continue;
-            wxColour col((s.rgb >> 16) & 255, (s.rgb >> 8) & 255, s.rgb & 255);
+            wxColour col((s.rgb >> 16) & 255, (s.rgb >> 8) & 255, s.rgb & 255, s.opacity);
             wxPen pen(col, s.thickness);
             pen.SetCap(wxCAP_ROUND);
             pen.SetJoin(wxJOIN_ROUND);
@@ -200,6 +210,7 @@ struct TouchInkDialog : wxDialog {
         auto *tools = new wxBoxSizer(wxHORIZONTAL);
         auto *pen = new wxButton(this, wxID_ANY, _("Pen"));
         auto *erase = new wxButton(this, wxID_ANY, _("Eraser"));
+        auto *highlight = new wxButton(this, wxID_ANY, _("Highlighter"));
         auto *undo = new wxButton(this, wxID_ANY, _("Undo"));
         auto *clear = new wxButton(this, wxID_ANY, _("Clear"));
         auto *picker = new wxColourPickerCtrl(this, wxID_ANY, wxColour(23,59,117));
@@ -212,6 +223,7 @@ struct TouchInkDialog : wxDialog {
         outer->Add(tools, 0, wxEXPAND);
         auto *paperTools = new wxBoxSizer(wxHORIZONTAL);
         auto *resize = new wxButton(this, wxID_ANY, _("Paper size..."));
+        paperTools->Add(highlight, 0, wxALL, 2);
         paperTools->Add(resize, 0, wxALL, 2);
         auto *paperSize = new wxStaticText(this, wxID_ANY, wxEmptyString);
         paperTools->Add(paperSize, 0, wxALL | wxALIGN_CENTER_VERTICAL, 4);
@@ -242,8 +254,15 @@ struct TouchInkDialog : wxDialog {
         outer->Add(paper, 1, wxEXPAND | wxALL, 4);
         outer->Add(CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 4);
         SetSizer(outer);
-        pen->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { paper->eraser = false; });
-        erase->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) { paper->eraser = true; });
+        pen->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
+            paper->eraser = false; paper->highlighter = false;
+        });
+        erase->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
+            paper->eraser = true; paper->highlighter = false;
+        });
+        highlight->Bind(wxEVT_BUTTON, [this](wxCommandEvent &) {
+            paper->eraser = false; paper->highlighter = true;
+        });
         undo->Bind(wxEVT_BUTTON, [this, updateSize](wxCommandEvent &) {
             paper->UndoStroke();
             updateSize();
@@ -254,6 +273,7 @@ struct TouchInkDialog : wxDialog {
             paper->colour = (static_cast<uint32_t>(c.Red()) << 16) |
                             (static_cast<uint32_t>(c.Green()) << 8) | c.Blue();
             paper->eraser = false;
+            paper->highlighter = false;
         });
         size->Bind(wxEVT_CHOICE, [this](wxCommandEvent &e) {
             constexpr int widths[] = {2, 3, 5, 8, 12};

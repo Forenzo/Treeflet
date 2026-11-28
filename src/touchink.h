@@ -17,7 +17,11 @@ struct Stroke {
     uint32_t rgb = 0x173b75;
     int thickness = 3;
     std::vector<Point> points;
+    uint8_t opacity = 255;
 };
+constexpr uint32_t highlighter_rgb = 0xffd43b;
+constexpr int highlighter_width = 18;
+constexpr uint8_t highlighter_opacity = 100;
 struct Drawing : std::vector<Stroke> {
     using std::vector<Stroke>::vector;
     int paper_width = width, paper_height = height;
@@ -63,13 +67,17 @@ inline Bytes Encode(const Drawing &d) {
     if (d.size() > max_strokes || PointCount(d) > max_points ||
         !ValidPaper(d.paper_width, d.paper_height)) return {};
     Bytes b;
-    bool legacy = d.paper_width == width && d.paper_height == height;
-    Put32(b, legacy ? 1 : 2);
+    bool translucent = std::any_of(d.begin(), d.end(),
+                                   [](const Stroke &s) { return s.opacity != 255; });
+    uint32_t version = translucent ? 3 :
+                       d.paper_width == width && d.paper_height == height ? 1 : 2;
+    Put32(b, version);
     Put32(b, static_cast<uint32_t>(d.size()));
-    if (!legacy) { Put32(b, d.paper_width); Put32(b, d.paper_height); }
+    if (version >= 2) { Put32(b, d.paper_width); Put32(b, d.paper_height); }
     for (const auto &s : d) {
-        if (s.points.empty() || s.thickness < 1 || s.thickness > 32 || s.rgb > 0xffffff) return {};
-        Put32(b, s.rgb);
+        if (s.points.empty() || s.thickness < 1 || s.thickness > 32 ||
+            s.rgb > 0xffffff || s.opacity == 0) return {};
+        Put32(b, version == 3 ? (static_cast<uint32_t>(s.opacity) << 24) | s.rgb : s.rgb);
         Put32(b, s.thickness);
         Put32(b, static_cast<uint32_t>(s.points.size()));
         for (const auto &p : s.points) {
@@ -83,10 +91,10 @@ inline Bytes Encode(const Drawing &d) {
 inline bool Decode(const Bytes &b, Drawing &out) {
     if (b.size() < 8 || Get32(b, 4) > max_strokes) return false;
     auto version = Get32(b, 0);
-    if (version != 1 && version != 2) return false;
+    if (version < 1 || version > 3) return false;
     Drawing decoded;
     size_t pos = 8, total = 0;
-    if (version == 2) {
+    if (version >= 2) {
         if (b.size() < 16) return false;
         auto w = Get32(b, 8), h = Get32(b, 12);
         if (w > max_dimension || h > max_dimension ||
@@ -99,6 +107,11 @@ inline bool Decode(const Bytes &b, Drawing &out) {
         if (b.size() - pos < 12) return false;
         Stroke s;
         s.rgb = Get32(b, pos);
+        if (version == 3) {
+            s.opacity = static_cast<uint8_t>(s.rgb >> 24);
+            s.rgb &= 0xffffff;
+            if (s.opacity == 0) return false;
+        }
         auto thick = Get32(b, pos + 4), count = Get32(b, pos + 8);
         pos += 12;
         if (s.rgb > 0xffffff || thick < 1 || thick > 32 || count == 0 ||

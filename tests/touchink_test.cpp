@@ -40,4 +40,12 @@ int main() {
     auto truncated=v2; truncated.resize(12); assert(!Decode(truncated,recovered));
     assert(Decode(Encode(original),recovered));
     assert(recovered.paper_width==800 && recovered.paper_height==500);
+    auto marked = original;
+    marked.push_back({highlighter_rgb, highlighter_width, {{10,20},{50,20}}, highlighter_opacity});
+    auto encodedMarked = Encode(marked);
+    assert(Get32(encodedMarked,0)==3 && Decode(encodedMarked,recovered));
+    assert(recovered.back().rgb==highlighter_rgb && recovered.back().opacity==highlighter_opacity);
+    assert(recovered.front().opacity==255);
+    auto badOpacity=encodedMarked; badOpacity[16]=0; assert(!Decode(badOpacity,recovered));
+    marked.back().opacity=0; assert(Encode(marked).empty());
 }
