@@ -1,6 +1,6 @@
 # Drawing cell prototype
 
-Select one cell, then choose View > Edit drawing cell. The modal editor offers fixed-width strokes, pen colors, a whole-stroke eraser, local undo and Clear. OK embeds the result in the selected cell; Cancel leaves the document unchanged. Existing ordinary images are not overwritten.
+Select one cell, then choose Draw > Edit drawing cell. The modal editor offers fixed-width strokes, pen colors, a whole-stroke eraser, local undo and Clear. OK embeds the result in the selected cell; Cancel leaves the document unchanged. Existing ordinary images are not overwritten.
 
 The preview is an ordinary 800 x 500 PNG. A private ancillary PNG chunk (tsIK) stores versioned vector data, with CRC, bounded counts and coordinate validation. Existing CTS image storage keeps the raw bytes, so no document version change is needed. Stock TreeSheets can display the preview; only Touch can edit its strokes. Touch blocks JPEG conversion and pixel resampling for a selection containing ink, including unrecognized ink payload versions; use display-only scaling instead. Stock TreeSheets and external editors can still strip the chunk. Clipboard bitmap copies contain only the preview; copying the entire cell is the intended editable-copy operation. Keep original documents. Cross-platform round-trip and stock compatibility must be tested, not assumed.
 

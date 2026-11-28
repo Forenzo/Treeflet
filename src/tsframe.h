@@ -789,7 +789,6 @@ struct TSFrame : wxFrame {
         viewmenu->Append(magnifyInId, _("Magnify In (+10%)"));
         viewmenu->Append(magnifyOutId, _("Magnify Out (-10%)"));
         viewmenu->Append(magnifyResetId, _("Reset Magnification (100%)"));
-        viewmenu->Append(drawingCellId, _("Edit drawing cell..."));
         viewmenu->AppendSeparator();
         MyAppend(viewmenu, A_ZOOMIN, _("Hierarchy Zoom &In (CTRL+mousewheel)") + "\tCTRL+PGUP");
         MyAppend(viewmenu, A_ZOOMOUT, _("Hierarchy Zoom &Out (CTRL+mousewheel)") + "\tCTRL+PGDN");
@@ -990,6 +989,10 @@ struct TSFrame : wxFrame {
         menubar->Append(filemenu, _("&File"));
         menubar->Append(editmenu, _("&Edit"));
         menubar->Append(semenu, _("&Search"));
+        auto *drawmenu = new wxMenu();
+        drawmenu->Append(drawingCellId, _("Edit drawing cell..."),
+                         _("Create or edit handwritten ink in the selected cell"));
+        menubar->Append(drawmenu, _("&Draw"));
         menubar->Append(viewmenu, _("&View"));
         menubar->Append(optmenu, _("&Options"));
         #ifdef ENABLE_LOBSTER
@@ -1271,7 +1274,7 @@ struct TSFrame : wxFrame {
         auto *celltb = NewToolbar();
         AddToolbarIcon(celltb, _("New Grid (INS)"), A_ENTERGRID, "newgrid");
         AddToolbarIcon(celltb, _("Add Image"), A_IMAGE, "image");
-        AddToolbarIcon(celltb, _("Edit drawing cell"), drawingCellId, "image");
+        AddToolbarIcon(celltb, _("Edit drawing cell"), drawingCellId, "drawing");
         AddToolbarIcon(celltb, _("Run"), wxID_EXECUTE, "run");
         FinishToolbar(celltb, "celltb", _("Cell operations"));
 
