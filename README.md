@@ -1,185 +1,93 @@
-Welcome to the TreeSheets productivity tool!
-============================================
+# Treeflet 🌿
 
-<p align="center">
- <img width="890" alt="TreeSheets on macOS showing a calendar, todo list, projects and research notes as nested grids" src=".github/screenshot-macos.png" />
-</p>
+**A touch-friendly hierarchical notebook, grown from TreeSheets.**
 
+Treeflet is an independent, open-source fork of [TreeSheets](https://github.com/aardappel/treesheets) by Wouter van Oortmerssen. It brings handwritten notes and a more practical touchscreen interface to the original application's unusual nested-grid approach, while preserving its strengths as a lightweight desktop information organizer.
 
-[TreeSheets](https://strlen.com/treesheets/) is a "hierarchical spreadsheet" that is a great replacement for spreadsheets, mind mappers, outliners, PIMs, text editors and small databases.
+Instead of choosing between a spreadsheet, an outliner and a handwritten notebook, Treeflet aims to let you combine structured text, tables, diagrams, equations and editable ink in the same document. It is designed for students, engineers, researchers and anyone who wants to organize information without being constrained to a conventional page layout.
 
-Suitable for any kind of data organization, such as todo lists, calendars, project management, brainstorming, organizing ideas, planning, requirements gathering, presentation of information, etc.
+## What makes Treeflet different?
 
-It's like a spreadsheet, immediately familiar, but much more suitable for complex data because it's hierarchical.
-It's like a mind mapper, but more organized and compact.
-It's like an outliner, but in more than one dimension.
-It's like a text editor, but with structure.
+- **Hierarchical documents:** retain TreeSheets' recursively nested grids, rich text, folding, search and organization tools.
+- **Editable drawing cells:** write equations, sketch diagrams and draw graphs with a stylus or mouse. Ink is stored as editable vector strokes alongside a PNG preview inside the document.
+- **Inline drawing:** write directly inside selected drawing cells, without opening a separate editor. A dedicated Draw menu and drawing toolbar provide pen, whole-stroke eraser and highlighter controls.
+- **Flexible drawing paper:** resize the drawing area without stretching existing handwriting; smooth strokes and higher-resolution previews improve legibility.
+- **Touch-friendly display:** independent document magnification from 25% to 300%, pinch zoom where supported, compact toolbars and the option to hide toolbars completely.
+- **Linux mobile integration:** manual on-screen keyboard controls and documented Phosh/Stevia configuration.
+- **Cross-platform by design:** Linux and macOS development builds share the same document and ink implementation.
 
-Community
----------
-If you like, you are kindly invited to join the [Discord channel](https://discord.gg/HAfKkJz) and 
-the [Google group](https://groups.google.com/group/treesheets) for discussion. The community maintains a wiki on this [GitHub page](https://github.com/aardappel/treesheets/wiki).
+## Development status
 
-Installation
-------------
+Treeflet is experimental software, not a finished stable release. Active development takes place on the [`touch-dev` branch](https://github.com/Forenzo/treesheets-touch/tree/touch-dev); the default branch serves as a landing page and retains the upstream code baseline for now.
 
-Pre-built binaries for Windows, macOS and Linux are available at the
-[Release section](https://github.com/aardappel/treesheets/releases). 
+Basic magnification, drawing input and keyboard suppression have been tested on a Samsung Galaxy Tab Active3 LTE running Nura with Phosh. Linux ARM64 and Apple Silicon compilation have passed for the initial inline drawing implementation. The newer drawing palette and highlighter are awaiting build and device validation. Full cross-platform document round-trip testing remains outstanding.
 
-On macOS, drag TreeSheets from the disk image into your Applications folder. The app is not signed
-with an Apple Developer ID, so macOS blocks it when you first open it. On macOS 15 and later,
-try to open it once, then go to System Settings > Privacy & Security and click "Open Anyway". On older
-versions, right-click the app, choose Open, and confirm. Alternatively, run
-`xattr -dr com.apple.quarantine /Applications/TreeSheets.app` in Terminal. You only need to do this once.
+The application and package may still display the earlier name **TreeSheets Touch** or **TreeSheets** while rebranding is in progress.
 
-For Linux, there are packages for Debian-based distributions and AppImages (x86_64 and aarch64) that run on
-most other distributions. To use an AppImage, download it, make it executable
-(`chmod +x TreeSheets-*.AppImage`) and start it.
+## Try a development build
 
-Both are built on Ubuntu 22.04, so they need a distribution of about the same age or newer. The Debian packages could also be
-installed on other Debian-based distributions, depending on whether the required dependency packages are available.
+Visit [GitHub Actions](https://github.com/Forenzo/treesheets-touch/actions) and select a successful run on `touch-dev`. Download the appropriate artifact from the run's Artifacts section (GitHub sign-in may be required). Prefer the latest successful run rather than an unfinished build.
 
-If you use Flatpak, you can install [TreeSheets from Flathub](https://flathub.org/apps/com.strlen.TreeSheets).
+| Platform | Development artifact | Status |
+| --- | --- | --- |
+| Linux ARM64 / Phosh | `treesheets-touch-flatpak-aarch64` | Primary tablet target |
+| Debian-compatible ARM64 Linux | Debian package from the baseline workflow | Compilation/package tested |
+| Apple Silicon macOS | Disk image from the baseline workflow | Compilation/package tested; device testing pending |
 
-Source Code
------------
-This repository contains all the files needed to build TreeSheets for various platforms.
+Other desktop platforms are inherited from upstream, but are not currently validated for Treeflet-specific features.
 
-### License
+### Linux ARM64 Flatpak
 
-TreeSheets has been licensed under the ZLIB license (see ZLIB_LICENSE.txt).
-
-![Workflow status](https://github.com/aardappel/treesheets/actions/workflows/build.yml/badge.svg)
-
-### Structure
-
-`src` contains all source code. The code is dense, terse, and with few comments, typical for a codebase that was never
-intended to be used by more than one person (me). On the positive side, you'll find the code very small and simple,
-with all functionality easy to find and only in one place (no copy pasting or over-engineering). Enjoy.
-
-`TS` is the folder that contains all user-facing files, typically the build process results in an executable to be put
-in the root of this folder, and distributing to users is then a matter of giving them this folder.
-
-`.claude/skills/treesheets-agent` is a skill that lets Claude Code inspect and script the document open in a
-running TreeSheets, see `TS/docs/AGENT_SOCKET.md`. Outside this repository, you can install it as a plugin:
-
-```
-/plugin marketplace add aardappel/treesheets
-/plugin install treesheets@treesheets
-```
-
-Claude Code doesn't auto-update plugins from third-party marketplaces by default. To get new versions of the
-skill automatically, enable it under `/plugin` → Marketplaces → treesheets → Enable auto-update.
-
-Ideas for future features and known bugs are tracked in the [issues](https://github.com/aardappel/treesheets/issues).
-
-
-Building
---------
-This project uses CMake to enable compilation on various platforms and CPack on top of it to package the produced binaries. The build, installation and packaging instructions are within `CMakeLists.txt`.
-If you're comfortable with a C++ compiler and CMake, these steps will get you a working build of TreeSheets:
-
-1. Clone this repository
+Extract the downloaded ZIP and, from the extracted directory, run:
 
 ```sh
-git clone https://github.com/aardappel/treesheets
+flatpak install --system ./TreeSheets-Touch-aarch64.flatpak
+flatpak run io.github.Forenzo.TreeSheetsTouch
 ```
 
-2. Change the working directory to the working tree
+The existing Flatpak ID is intentionally retained to preserve installations during development. It uses the Freedesktop 26.08 runtime; the runtime may need to be installed from Flathub. The stock TreeSheets Flatpak can remain installed alongside it. On Alpine-based systems such as Nura, prefer the Flatpak rather than the Debian package.
+
+For Phosh keyboard setup and troubleshooting, see the [tablet testing guide](https://github.com/Forenzo/treesheets-touch/blob/touch-dev/docs/phosh-testing.md).
+
+### macOS
+
+Download the Apple Silicon disk image from the baseline workflow. The development application may still use the TreeSheets name; keep it separate from any existing installation, and test with copies of documents.
+
+## Document compatibility
+
+Treeflet uses the existing `.cts` container format. Drawing previews are ordinary PNG images with a private, versioned chunk containing vector ink, including paper dimensions and, in newer builds, stroke opacity. The design is intended to let stock TreeSheets display the drawings even when it cannot edit them.
+
+The full save/reopen round trip between Treeflet on Linux, macOS and stock TreeSheets is an explicit testing goal, not yet a compatibility guarantee. Image conversion, resampling or external image editing can remove embedded ink. Use complete cell copies for editable drawings and keep backups of important documents. Older Treeflet builds may display newer drawings without being able to edit them.
+
+See [drawing cell implementation and testing](https://github.com/Forenzo/treesheets-touch/blob/touch-dev/docs/drawing-cells.md).
+
+## Roadmap
+
+- Reliable pen-versus-finger input and palm rejection.
+- Touch navigation and more efficient inline drawing updates.
+- Free-form annotations and improved drawing tools.
+- Cross-platform file compatibility and usability testing.
+- Treeflet application identity, artwork and independent releases.
+
+## Build from source
 
 ```sh
-cd treesheets
-```
-
-3. Configure the build system
-
-```sh
+git clone --branch touch-dev https://github.com/Forenzo/treesheets-touch.git
+cd treesheets-touch
 cmake -S . -B _build -DCMAKE_BUILD_TYPE=Release
-```
-
-   On Windows ARM this needs the Visual Studio C++ compiler.
-   With a Visual Studio generator, open `_build/TreeSheets.sln` after configuring and select
-   Debug or Release in the IDE. Accept project reloads when CMake regenerates the solution.
-
-4. Build and package for binary distribution
-
-```sh
-cmake --build _build --target package -j
-```
-
-   | Platform | Result |
-   | -------- | ------ |
-   | Windows | A ZIP archive for portable usage and an installer |
-   | macOS | A disk image for Drag and Drop installation |
-   | Linux | A binary Debian package |
-
-   Alternatively, to only build without packaging:
-
-```sh
 cmake --build _build -j
 ```
 
-   On Windows, append `--config Release`.
+See the [upstream build documentation](https://github.com/aardappel/treesheets#building) for platform dependencies and packaging details. The fork's [GitHub Actions workflows](https://github.com/Forenzo/treesheets-touch/tree/touch-dev/.github/workflows) define the ARM64 Flatpak, Debian and macOS development builds.
 
-5. Install (optional)
+## Contributions
 
-```sh
-cmake --install _build
-```
+Feature requests, bug reports and pull requests are welcome. In particular, feedback from Linux tablet users, stylus users and macOS testers is valuable. Please include your platform, build commit and reproduction steps when reporting bugs. Use the repository's [issue tracker](https://github.com/Forenzo/treesheets-touch/issues).
 
-   - **macOS:** append `--prefix <directory>` to specify another installation root for the bundle.
-   - **Linux:** usually requires root privileges, e.g. run this command with `sudo`.
+## Origins and license
 
-If you do not have `wxWidgets` installed separately (e.g. as shared library on your distribution or operating system) or want to build it within the TreeSheets CMake project as a static library anyway, add `-DTREESHEETS_BUNDLE_WXWIDGETS=ON` to the build configuration. This builds wxWidgets from source with `wxBUILD_SHARED` and `wxBUILD_INSTALL` set to off, even if an installed wxWidgets is found, so that the wxWidgets libraries are statically linked into TreeSheets and no additional wxWidgets files get installed.
+Treeflet is a modified version of [TreeSheets](https://strlen.com/treesheets/), originally created by Wouter van Oortmerssen and maintained with contributions from the upstream community. The name combines *tree* and *leaflet*, reflecting its origins and its focus on notebooks and handwritten information.
 
-CMake downloads dependencies as needed and reuses them on subsequent builds. Leave
-[`FETCHCONTENT_FULLY_DISCONNECTED`](https://cmake.org/cmake/help/latest/module/FetchContent.html#variable:FETCHCONTENT_FULLY_DISCONNECTED)
-at its default `OFF`. Setting it to `ON` skips downloads and updates, so adding or changing a dependency
-can break an existing build. If CMake reports that a dependency's source directory is missing while
-this option is enabled, reset the saved setting (on Windows or any other platform):
+Treeflet is not the official TreeSheets project. The original authors and contributors deserve credit for the underlying application. The source is distributed under the [Zlib license](ZLIB_LICENSE.txt), with original copyright and license notices retained.
 
-```sh
-cmake -S . -B _build -DFETCHCONTENT_FULLY_DISCONNECTED=OFF
-```
-
-This persists in `_build/CMakeCache.txt`; you do not need to repeat it for each build. Use `ON` only
-when intentionally reusing already populated dependencies whose versions have not changed.
-
-Translating
------------
-The user interface is translated with [gettext](https://www.gnu.org/software/gettext/). The translations live in
-`TS/translations/<language>/ts.po`, and the template they are derived from is `TS/translations/ts.pot`. You need the
-gettext tools (`xgettext`, `msgmerge`, `msgfmt`, and `msginit` for new languages), which are usually already present
-on Linux and macOS, or see [here](https://mlocati.github.io/articles/gettext-iconv-windows.html) for Windows. After
-configuring the build as described above (step 3), the workflow is driven by three CMake targets:
-
-| Step | Command | What it does |
-| ---- | ------- | ------------ |
-| 1 | `cmake --build _build --target update-pot` | Extracts the translatable strings from the source code into `ts.pot` |
-| 2 | `cmake --build _build --target update-po` | Merges the new strings from `ts.pot` into all `ts.po` files |
-| 3 | Translate the new (empty or fuzzy) entries in your language's `ts.po`, e.g. with [Poedit](https://poedit.net/) or a text editor | |
-| 4 | `cmake --build _build --target update-mo` | Compiles all `ts.po` files into the binary `ts.mo` files the program loads |
-
-Step 1 is normally done by the developer after changing strings in the source code. To add a new language, run this
-inside `TS/translations` (replace `lang` with a code like `it`, or `pt_BR`), then continue with step 3:
-
-```sh
-msginit --input ts.pot --locale=lang --output=lang/ts.po
-```
-
-More details can be found in `TS/translations/readme_translations.txt`.
-
-Contributing
-------------
-I welcome contributions, especially in the form of neatly prepared pull requests. The main thing to keep in mind when
-contributing is to keep as close as you can to both the format and the spirit of the existing code, even if it goes
-against the grain of how you program normally. That means not only using the same formatting and naming conventions
-(which should be easy), but the same non-redundant style of code (no under-engineering, e.g. copy pasting,
-and no over engineering, e.g. needless abstractions).
-
-Also be economic in terms of features: treesheets tries to accomplish a lot with few features, additional user
-interface elements (even menu items) have a cost, and features that are only useful for very few people should
-probably not be in the master branch. Needless to say, performance is important too. When in doubt, ask me :)
-
-Try to keep your pull requests small (don't bundle unrelated changes) and make sure you've done extensive testing
-before you submit, preferrably on multiple platforms.
+**Ideas take root.**
