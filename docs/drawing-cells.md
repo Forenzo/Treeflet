@@ -27,3 +27,7 @@ Select a single cell and use Draw > Insert blank drawing cell (if it does not al
 ## Editable highlighter
 
 The modal drawing editor offers a yellow highlighter. Ink format v3 packs opacity into the high byte of each color word; v1 and v2 remain readable and continue to be emitted for opaque drawings. Older builds display the PNG but cannot edit translucent drawings. The fallback DC renderer approximates translucency against white; the normal graphics renderer composites the alpha stroke. Highlighter marks are limited to drawing paper, not typed text. Validate crossing strokes, erase, undo and reopen on both platforms.
+
+## Inline pen palette
+
+The Draw menu and drawing toolbar offer mutually exclusive Pen, Eraser, and Highlighter toggles. Uncheck the active tool to return to selection. Pen settings select color and width (1–32 logical units) for the session. The new drawing toolbar is also visible in compact mode. Ink format v3 and previous compatibility limits apply to inline highlighting as well.

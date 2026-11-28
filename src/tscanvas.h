@@ -92,7 +92,10 @@ struct TSCanvas : public wxScrolledCanvas {
         inkDrawing = std::move(drawing);
         inkCell = cell; inkImage = cell->text.image; inkRect = r;
         inkErase = frame->inlineEraser; inkActive = true; inkChanged = false;
-        if (!inkErase) inkDrawing.push_back({0x173b75, 3, {}});
+        if (!inkErase) inkDrawing.push_back(frame->inlineHighlight ?
+            touchink::Stroke{touchink::highlighter_rgb, touchink::highlighter_width,
+                             {}, touchink::highlighter_opacity} :
+            touchink::Stroke{frame->inlineColour, frame->inlineWidth, {}});
         inkLast = InkPoint(me.GetPosition());
         InlineSample(inkLast);
         CaptureMouse();

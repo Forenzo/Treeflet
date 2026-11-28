@@ -111,7 +111,45 @@ struct TSFrame : wxFrame {
     wxWindowIDRef blankInkId {wxWindow::NewControlId()};
     wxWindowIDRef inlineInkId {wxWindow::NewControlId()};
     wxWindowIDRef inlineEraserId {wxWindow::NewControlId()};
-    bool inlineInk = false, inlineEraser = false;
+    wxWindowIDRef inlineHighlightId {wxWindow::NewControlId()};
+    wxWindowIDRef inlineSettingsId {wxWindow::NewControlId()};
+    bool inlineInk = false, inlineEraser = false, inlineHighlight = false;
+    uint32_t inlineColour = 0x173b75;
+    int inlineWidth = 3;
+
+    void SetInlineTool(int tool) {
+        inlineInk = tool != 0;
+        inlineEraser = tool == 2;
+        inlineHighlight = tool == 3;
+        GetMenuBar()->Check(inlineInkId, tool == 1);
+        GetMenuBar()->Check(inlineEraserId, inlineEraser);
+        GetMenuBar()->Check(inlineHighlightId, inlineHighlight);
+        SetStatus(tool == 0 ? _("Inline drawing off.") :
+                  tool == 2 ? _("Inline eraser: drag within a selected drawing.") :
+                  tool == 3 ? _("Inline highlighter: mark within a selected drawing.") :
+                              _("Inline pen: write inside a selected drawing cell."));
+    }
+
+    void EditInlineSettings() {
+        wxDialog dlg(this, wxID_ANY, _("Inline pen settings"));
+        auto *sizer = new wxBoxSizer(wxVERTICAL);
+        auto *picker = new wxColourPickerCtrl(&dlg, wxID_ANY,
+            wxColour((inlineColour >> 16) & 255, (inlineColour >> 8) & 255, inlineColour & 255));
+        auto *size = new wxSpinCtrl(&dlg, wxID_ANY, wxEmptyString, wxDefaultPosition,
+                                    wxDefaultSize, wxSP_ARROW_KEYS, 1, 32, inlineWidth);
+        sizer->Add(new wxStaticText(&dlg, wxID_ANY, _("Pen color")), 0, wxALL, 6);
+        sizer->Add(picker, 0, wxALL | wxEXPAND, 6);
+        sizer->Add(new wxStaticText(&dlg, wxID_ANY, _("Pen width (logical units)")), 0, wxALL, 6);
+        sizer->Add(size, 0, wxALL | wxEXPAND, 6);
+        sizer->Add(dlg.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, 6);
+        dlg.SetSizerAndFit(sizer);
+        if (dlg.ShowModal() != wxID_OK) return;
+        auto col = picker->GetColour();
+        inlineColour = (static_cast<uint32_t>(col.Red()) << 16) |
+                       (static_cast<uint32_t>(col.Green()) << 8) | col.Blue();
+        inlineWidth = size->GetValue();
+        SetInlineTool(1);
+    }
 
     void InsertBlankDrawing() {
         auto *tab = GetCurrentTab();
@@ -138,7 +176,7 @@ struct TSFrame : wxFrame {
     void ApplyToolbarVisibility() {
         for (const auto &name : GetToolbarPaneNames()) {
             bool essential = name == "filetb" || name == "edittb" ||
-                             name == "zoomtb" || name == "celltb";
+                             name == "zoomtb" || name == "celltb" || name == "drawtb";
             aui.GetPane(name).Show(sys->showtoolbar && (!compactToolbars || essential));
         }
         aui.Update();
@@ -1023,6 +1061,8 @@ struct TSFrame : wxFrame {
                                   _("Write directly in selected drawing cells"));
         drawmenu->AppendCheckItem(inlineEraserId, _("Inline eraser"),
                                   _("Erase entire strokes when inline pen mode is active"));
+        drawmenu->AppendCheckItem(inlineHighlightId, _("Inline highlighter"));
+        drawmenu->Append(inlineSettingsId, _("Inline pen settings..."));
         menubar->Append(drawmenu, _("&Draw"));
         menubar->Append(viewmenu, _("&View"));
         menubar->Append(optmenu, _("&Options"));
@@ -1139,6 +1179,15 @@ struct TSFrame : wxFrame {
 
         Bind(wxEVT_DPI_CHANGED, &TSFrame::OnDPIChanged, this);
         Bind(wxEVT_MENU, &TSFrame::OnMenu, this, wxID_ANY);
+        Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent &ue) {
+            ue.Check(inlineInk && !inlineEraser && !inlineHighlight);
+        }, inlineInkId);
+        Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent &ue) {
+            ue.Check(inlineInk && inlineEraser);
+        }, inlineEraserId);
+        Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent &ue) {
+            ue.Check(inlineInk && inlineHighlight);
+        }, inlineHighlightId);
         #ifdef __WXMAC__
             BypassMacMenuForFunctionKeys(
                 [] { return dynamic_cast<TSCanvas *>(wxWindow::FindFocus()) != nullptr; });
@@ -1308,6 +1357,13 @@ struct TSFrame : wxFrame {
         AddToolbarIcon(celltb, _("Edit drawing cell"), drawingCellId, "drawing");
         AddToolbarIcon(celltb, _("Run"), wxID_EXECUTE, "run");
         FinishToolbar(celltb, "celltb", _("Cell operations"));
+
+        auto *drawtb = NewToolbar();
+        AddToolbarIcon(drawtb, _("Inline pen"), inlineInkId, "drawing", wxITEM_CHECK);
+        AddToolbarIcon(drawtb, _("Inline eraser"), inlineEraserId, "inkerase", wxITEM_CHECK);
+        AddToolbarIcon(drawtb, _("Inline highlighter"), inlineHighlightId, "inkhighlight", wxITEM_CHECK);
+        AddToolbarIcon(drawtb, _("Inline pen settings"), inlineSettingsId, "inksettings");
+        FinishToolbar(drawtb, "drawtb", _("Drawing tools"));
 
         auto *findtb = NewToolbar();
         AddToolbarLabel(findtb, _("Search "));
@@ -1678,17 +1734,11 @@ struct TSFrame : wxFrame {
         if (auto *tab = GetCurrentTab()) tab->CancelInlineStroke();
         if (ce.GetId() == drawingCellId) { EditDrawingCell(); return; }
         if (ce.GetId() == blankInkId) { InsertBlankDrawing(); return; }
-        if (ce.GetId() == inlineInkId || ce.GetId() == inlineEraserId) {
-            if (ce.GetId() == inlineInkId) inlineInk = ce.IsChecked();
-            else {
-                inlineEraser = ce.IsChecked();
-                if (inlineEraser) inlineInk = true;
-            }
-            GetMenuBar()->Check(inlineInkId, inlineInk);
-            GetMenuBar()->Check(inlineEraserId, inlineEraser);
-            SetStatus(!inlineInk ? _("Inline pen off.") : inlineEraser ?
-                      _("Inline eraser: drag within a selected drawing.") :
-                      _("Inline pen: write inside a selected drawing cell."));
+        if (ce.GetId() == inlineSettingsId) { EditInlineSettings(); return; }
+        if (ce.GetId() == inlineInkId || ce.GetId() == inlineEraserId ||
+            ce.GetId() == inlineHighlightId) {
+            int tool = ce.GetId() == inlineInkId ? 1 : ce.GetId() == inlineEraserId ? 2 : 3;
+            SetInlineTool(ce.IsChecked() ? tool : 0);
             return;
         }
         if (ce.GetId() == compactToolbarId) {
