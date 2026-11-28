@@ -200,7 +200,8 @@ struct TSCanvas : public wxScrolledCanvas {
         #ifndef __WXMSW__
         // seems to not want to give the canvas focus otherwise (thinks its already in focus
         // when its not?)
-        if (frame->filter != nullptr) { frame->filter->SetFocus(); }
+        if (wxWindow::FindFocus() != this && frame->filter != nullptr &&
+            frame->filter->IsShownOnScreen()) { frame->filter->SetFocus(); }
         #endif
         SetFocus();
         pressedoncanvas = true;

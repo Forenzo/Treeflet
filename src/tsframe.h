@@ -109,6 +109,18 @@ struct TSFrame : wxFrame {
     wxWindowIDRef magnifyOutId {wxWindow::NewControlId()};
     wxWindowIDRef magnifyResetId {wxWindow::NewControlId()};
     wxWindowIDRef drawingCellId {wxWindow::NewControlId()};
+    wxWindowIDRef compactToolbarId {wxWindow::NewControlId()};
+    bool compactToolbars {false};
+
+    void ApplyToolbarVisibility() {
+        for (const auto &name : GetToolbarPaneNames()) {
+            bool essential = name == "filetb" || name == "edittb" ||
+                             name == "zoomtb" || name == "celltb";
+            aui.GetPane(name).Show(sys->showtoolbar && (!compactToolbars || essential));
+        }
+        aui.Update();
+        ReflowToolbars();
+    }
 
     void EditDrawingCell() {
         auto *tab = GetCurrentTab();
@@ -129,7 +141,14 @@ struct TSFrame : wxFrame {
         if (dlg.ShowModal() != wxID_OK) return;
         auto png = dlg.paper->Preview();
         if (png.empty()) { SetStatus(_("Could not encode drawing.")); return; }
-        const double scale = cell->text.image ? cell->text.image->display_scale : 2.0;
+        // Preserve the displayed width when regenerating a legacy 800px preview.
+        double scale = 4.0;
+        if (cell->text.image) {
+            auto *old = cell->text.image;
+            old->Display();
+            if (old->pixel_width > 0)
+                scale = old->display_scale * (touchink::width * 2.0 / old->pixel_width);
+        }
         cell->AddUndo(doc);
         cell->text.image = Document::NewImage(scale, std::move(png), 'I');
         cell->ResetLayout();
@@ -183,6 +202,7 @@ struct TSFrame : wxFrame {
                   wxDEFAULT_FRAME_STYLE),
           app(_app) {
         sys->frame = this;
+        sys->cfg->Read("touch_compact_toolbars", &compactToolbars, false);
 
         class MyLog : public wxLog {
             void DoLogText(const wxString &message) override {
@@ -845,6 +865,9 @@ struct TSFrame : wxFrame {
             A_SHOWTBAR, _("Toolbar"),
             _("Toggle whether toolbar is shown between menu bar and documents"));
         optmenu->Check(A_SHOWTBAR, sys->showtoolbar);
+        optmenu->AppendCheckItem(compactToolbarId, _("Compact toolbars"),
+                                 _("Show only file, edit, zoom and cell toolbars"));
+        optmenu->Check(compactToolbarId, compactToolbars);
         optmenu->AppendCheckItem(A_SHOWSBAR, _("Statusbar"),
                                  _("Toggle whether statusbar is shown below the documents"));
         optmenu->Check(A_SHOWSBAR, sys->showstatusbar);
@@ -1069,8 +1092,8 @@ struct TSFrame : wxFrame {
         // needs to be after Show() to avoid scrollbars rendered in the wrong place?
         if (ismax && !IsIconized()) { Maximize(true); }
 
-        // No size event necessarily follows, so fit the loaded toolbar layout to the window now.
-        ReflowToolbars();
+        // Respect compact/hidden mode after restoring the saved desktop perspective.
+        ApplyToolbarVisibility();
 
         if (sys->startminimized) {
             #ifdef __WXGTK__
@@ -1619,6 +1642,16 @@ struct TSFrame : wxFrame {
 
     void OnMenu(wxCommandEvent &ce) {
         if (ce.GetId() == drawingCellId) { EditDrawingCell(); return; }
+        if (ce.GetId() == compactToolbarId) {
+            if (!IsFullScreen()) {
+                compactToolbars = ce.IsChecked();
+                sys->cfg->Write("touch_compact_toolbars", compactToolbars);
+                sys->cfg->Write("showtoolbar", sys->showtoolbar = true);
+                GetMenuBar()->Check(A_SHOWTBAR, true);
+                ApplyToolbarVisibility();
+            }
+            return;
+        }
         if (ce.GetId() == magnifyInId || ce.GetId() == magnifyOutId ||
             ce.GetId() == magnifyResetId) {
             if (auto *tab = GetCurrentTab()) {
@@ -1699,9 +1732,12 @@ struct TSFrame : wxFrame {
             case A_ADOWN: canvas->CursorScroll(0, g_scrollratecursor); break;
             case A_RESETPERSPECTIVE:
                 RefreshToolBar();
-                sys->showtoolbar = true;
-                aui.Update();
-                ReflowToolbars();
+                compactToolbars = false;
+                sys->cfg->Write("touch_compact_toolbars", false);
+                sys->cfg->Write("showtoolbar", sys->showtoolbar = true);
+                GetMenuBar()->Check(compactToolbarId, false);
+                GetMenuBar()->Check(A_SHOWTBAR, true);
+                ApplyToolbarVisibility();
                 break;
             case A_SHOWSBAR:
                 if (!IsFullScreen()) {
@@ -1716,10 +1752,7 @@ struct TSFrame : wxFrame {
             case A_SHOWTBAR:
                 if (!IsFullScreen()) {
                     sys->cfg->Write("showtoolbar", sys->showtoolbar = ce.IsChecked());
-                    for (const auto &name : GetToolbarPaneNames()) {
-                        aui.GetPane(name).Show(sys->showtoolbar);
-                    }
-                    aui.Update();
+                    ApplyToolbarVisibility();
                 }
                 break;
             case A_COLORS:

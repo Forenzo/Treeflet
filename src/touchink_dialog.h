@@ -22,10 +22,18 @@ struct TouchInkPanel : wxPanel {
             dc.SetPen(*wxTRANSPARENT_PEN);
             dc.SetBrush(*wxWHITE_BRUSH);
             dc.DrawRectangle(r);
-            dc.SetDeviceOrigin(r.x, r.y);
             const double scale = r.width / static_cast<double>(touchink::width);
-            dc.SetUserScale(scale, scale);
-            Render(dc, drawing);
+            std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
+            if (gc) {
+                gc->Clip(r.x, r.y, r.width, r.height);
+                gc->Translate(r.x, r.y);
+                gc->Scale(scale, scale);
+                RenderSmooth(*gc, drawing);
+            } else {
+                dc.SetDeviceOrigin(r.x, r.y);
+                dc.SetUserScale(scale, scale);
+                Render(dc, drawing);
+            }
         });
         Bind(wxEVT_SIZE, [this](wxSizeEvent &e) { Refresh(); e.Skip(); });
         Bind(wxEVT_LEFT_DOWN, [this](wxMouseEvent &e) {
@@ -116,14 +124,54 @@ struct TouchInkPanel : wxPanel {
             }
         }
     }
+    // Rounded quadratic interpolation through midpoints: preserve original samples
+    // and avoid overshoot, including on sharp changes of direction.
+    static void RenderSmooth(wxGraphicsContext &gc, const touchink::Drawing &d) {
+        gc.SetAntialiasMode(wxANTIALIAS_DEFAULT);
+        for (const auto &s : d) {
+            if (s.points.empty()) continue;
+            wxColour col((s.rgb >> 16) & 255, (s.rgb >> 8) & 255, s.rgb & 255);
+            wxPen pen(col, s.thickness);
+            pen.SetCap(wxCAP_ROUND);
+            pen.SetJoin(wxJOIN_ROUND);
+            gc.SetPen(pen);
+            const auto &p = s.points;
+            if (p.size() == 1) {
+                gc.SetPen(*wxTRANSPARENT_PEN);
+                gc.SetBrush(wxBrush(col));
+                double r = s.thickness / 2.0;
+                gc.DrawEllipse(p[0].x-r, p[0].y-r, r*2, r*2);
+            } else {
+                auto path = gc.CreatePath();
+                path.MoveToPoint(p.front().x, p.front().y);
+                for (size_t i = 1; i + 1 < p.size(); ++i) {
+                    double x = (p[i].x + p[i+1].x) / 2.0;
+                    double y = (p[i].y + p[i+1].y) / 2.0;
+                    path.AddQuadCurveToPoint(p[i].x, p[i].y, x, y);
+                }
+                path.AddLineToPoint(p.back().x, p.back().y);
+                gc.StrokePath(path);
+            }
+        }
+    }
     touchink::Bytes Preview() const {
-        wxBitmap bitmap(touchink::width, touchink::height, 24);
+        // Higher-resolution preview, same logical ink coordinates and same displayed size.
+        wxBitmap bitmap(touchink::width * 2, touchink::height * 2, 24);
         if (!bitmap.IsOk()) return {};
         {
             wxMemoryDC dc(bitmap);
             dc.SetBackground(*wxWHITE_BRUSH);
             dc.Clear();
-            Render(dc, drawing);
+            {
+                std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
+                if (gc) {
+                    gc->Scale(2.0, 2.0);
+                    RenderSmooth(*gc, drawing);
+                } else {
+                    dc.SetUserScale(2.0, 2.0);
+                    Render(dc, drawing);
+                }
+            }
             dc.SelectObject(wxNullBitmap);
         }
         auto bytes = ConvertWxImageToBuffer(bitmap.ConvertToImage(), wxBITMAP_TYPE_PNG);
