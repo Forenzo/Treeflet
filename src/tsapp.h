@@ -88,6 +88,15 @@ struct TSApp : wxApp {
         #endif
         // Otherwise wxWidgets derives it from the executable name as "Treesheets".
         SetAppDisplayName("TreeSheets");
+        #if defined(__WXGTK3__) && defined(TREESHEETS_USE_PANGO)
+            // GTK's Wayland backend uses the GLib program name as a fallback
+            // application ID. Match the exported Flatpak desktop file without
+            // changing wx's configuration paths or other platforms.
+            const char *flatpakId = g_getenv("FLATPAK_ID");
+            if (flatpakId && g_strcmp0(flatpakId, "io.github.Forenzo.TreeSheetsTouch") == 0) {
+                g_set_prgname(flatpakId);
+            }
+        #endif
         InitPaths();
         const CmdLine cl = ParseCommandLine();
         if (cl.single_instance && ForwardToRunningInstance()) return false;
