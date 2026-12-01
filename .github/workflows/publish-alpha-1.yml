@@ -1,0 +1,105 @@
+name: Publish Treeflet 0.1.0 alpha 1
+
+on:
+  push:
+    branches: [release/v0.1.0-alpha.1]
+    paths:
+      - '.github/workflows/publish-alpha-1.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: treeflet-v0.1.0-alpha.1
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_SHA: 0ea803555399607cedecb898a31839ccdbf9fb8e
+      TAG: v0.1.0-alpha.1
+      BASELINE_RUN: '46671595786'
+      FLATPAK_RUN: '46671595635'
+    steps:
+      - name: Require successful builds of the exact source revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          for run in "$BASELINE_RUN" "$FLATPAK_RUN"; do
+            test "$(gh api "repos/$GH_REPO/actions/runs/$run" --jq .head_sha)" = "$SOURCE_SHA"
+            gh run watch "$run" --exit-status --interval 30
+            test "$(gh api "repos/$GH_REPO/actions/runs/$run" --jq .conclusion)" = success
+          done
+      - name: Collect and verify release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p downloads/{deb,mac,flatpak} release
+          gh run download "$BASELINE_RUN" -n touch-linux-arm64-deb -D downloads/deb
+          gh run download "$BASELINE_RUN" -n touch-macos-arm64 -D downloads/mac
+          gh run download "$FLATPAK_RUN" -n treesheets-touch-flatpak-aarch64 -D downloads/flatpak
+          shopt -s nullglob
+          deb=(downloads/deb/*.deb)
+          mac=(downloads/mac/*.dmg)
+          flatpak=(downloads/flatpak/*.flatpak)
+          test "${#deb[@]}" = 1
+          test "${#mac[@]}" = 1
+          test "${#flatpak[@]}" = 1
+          test -s "${deb[0]}"
+          test -s "${mac[0]}"
+          test -s "${flatpak[0]}"
+          test "$(dpkg-deb -f "${deb[0]}" Architecture)" = arm64
+          cp "${deb[0]}" release/Treeflet-0.1.0-alpha.1-linux-arm64.deb
+          cp "${mac[0]}" release/Treeflet-0.1.0-alpha.1-macos-arm64.dmg
+          cp "${flatpak[0]}" release/Treeflet-0.1.0-alpha.1-linux-aarch64.flatpak
+          (cd release && sha256sum *.deb *.dmg *.flatpak > SHA256SUMS.txt)
+      - name: Prepare release notes
+        shell: bash
+        run: |
+          cat > notes.md <<'NOTES'
+          Treeflet is an experimental, touch-friendly hierarchical notebook grown from TreeSheets by Wouter van Oortmerssen and its contributors.
+
+          This is our first public alpha. Try it, report bugs, and help shape the project!
+
+          ### What is new
+          - Independent magnification (25–300%), pinch zoom where supported, compact and hideable toolbars.
+          - Editable drawing cells with embedded vector ink, resizable paper, smoothed strokes and higher-resolution previews.
+          - Experimental inline pen, whole-stroke eraser and translucent highlighter, with color and width controls.
+          - Manual Phosh on-screen keyboard control.
+          - A rebranded English welcome tutorial.
+
+          ### Downloads
+          - **Linux ARM64 Flatpak:** recommended on Phosh and Alpine-based distributions. Install with `flatpak install --system ./Treeflet-0.1.0-alpha.1-linux-aarch64.flatpak`. Launch with `flatpak run io.github.Forenzo.TreeSheetsTouch`. Freedesktop 26.08 runtime required.
+          - **Linux ARM64 Debian package:** for compatible glibc Debian-based distributions, not Alpine.
+          - **Apple Silicon macOS:** DMG for ARM64, macOS 11 or later build target. Unsigned development application; runtime testing pending.
+          - SHA256SUMS.txt: verify the downloaded installers.
+
+          The application and internal package names may still say TreeSheets or TreeSheets Touch while rebranding is in progress. The Flatpak ID is intentionally unchanged. The Debian and macOS package identities are inherited from upstream and may conflict with an existing TreeSheets installation; keep backups and avoid replacing a working installation unintentionally.
+
+          ### Known limitations
+          Palm rejection, separate finger navigation, pressure sensitivity, free-form annotations and full cross-platform file round-trip tests are pending. Ink is stored in the existing CTS container as a PNG with embedded vector data; older builds or external editors may lose editability. Use copies of important documents. Inline ink and the highlighter have passed compilation but still require broader device testing. Android, Windows and x86_64 builds are not included in this alpha.
+
+          Source revision: 0ea803555399607cedecb898a31839ccdbf9fb8e
+          Build runs: https://github.com/Forenzo/Treeflet/actions/runs/46671595786 and https://github.com/Forenzo/Treeflet/actions/runs/46671595635
+
+          Issues and feature requests: https://github.com/Forenzo/Treeflet/issues
+
+          Licensed under the original Zlib license; Treeflet is a modified independent fork, not an official TreeSheets release.
+          NOTES
+      - name: Publish only after all assets are available
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace it."
+            exit 1
+          fi
+          gh release create "$TAG" --target "$SOURCE_SHA" --title "Treeflet 0.1.0 Alpha 1" --notes-file notes.md --draft --prerelease release/*
+          gh release edit "$TAG" --draft=false --prerelease
+          gh release view "$TAG" --json url,tagName,isDraft,isPrerelease,assets
