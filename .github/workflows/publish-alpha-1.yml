@@ -26,23 +26,30 @@ jobs:
       TAG: v0.1.0-alpha.1
       BASELINE_RUN: '46671595786'
       FLATPAK_RUN: '46671595635'
+      MAC_PREVIEW_RUN: '46134533135'
+      MAC_PREVIEW_SHA: 7e88950b47daa60411509051da30babe1b526a34
     steps:
-      - name: Require successful builds of the exact source revision
+      - name: Verify Linux jobs and separately versioned macOS preview
         shell: bash
         run: |
           set -euo pipefail
           for run in "$BASELINE_RUN" "$FLATPAK_RUN"; do
             test "$(gh api "repos/$GH_REPO/actions/runs/$run" --jq .head_sha)" = "$SOURCE_SHA"
-            gh run watch "$run" --exit-status --interval 30
-            test "$(gh api "repos/$GH_REPO/actions/runs/$run" --jq .conclusion)" = success
           done
+          test "$(gh api "repos/$GH_REPO/actions/runs/$BASELINE_RUN" --jq .status)" = completed
+          for job in linux-arm64 ink-codec; do
+            test "$(gh api "repos/$GH_REPO/actions/runs/$BASELINE_RUN/jobs?filter=latest" --jq ".jobs[] | select(.name == \"$job\") | .conclusion")" = success
+          done
+          test "$(gh api "repos/$GH_REPO/actions/runs/$FLATPAK_RUN" --jq .conclusion)" = success
+          test "$(gh api "repos/$GH_REPO/actions/runs/$MAC_PREVIEW_RUN" --jq .head_sha)" = "$MAC_PREVIEW_SHA"
+          test "$(gh api "repos/$GH_REPO/actions/runs/$MAC_PREVIEW_RUN" --jq .conclusion)" = success
       - name: Collect and verify release assets
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p downloads/{deb,mac,flatpak} release
           gh run download "$BASELINE_RUN" -n touch-linux-arm64-deb -D downloads/deb
-          gh run download "$BASELINE_RUN" -n touch-macos-arm64 -D downloads/mac
+          gh run download "$MAC_PREVIEW_RUN" -n touch-macos-arm64 -D downloads/mac
           gh run download "$FLATPAK_RUN" -n treesheets-touch-flatpak-aarch64 -D downloads/flatpak
           shopt -s nullglob
           deb=(downloads/deb/*.deb)
@@ -56,7 +63,7 @@ jobs:
           test -s "${flatpak[0]}"
           test "$(dpkg-deb -f "${deb[0]}" Architecture)" = arm64
           cp "${deb[0]}" release/Treeflet-0.1.0-alpha.1-linux-arm64.deb
-          cp "${mac[0]}" release/Treeflet-0.1.0-alpha.1-macos-arm64.dmg
+          cp "${mac[0]}" release/Treeflet-macos-arm64-preview-7e88950.dmg
           cp "${flatpak[0]}" release/Treeflet-0.1.0-alpha.1-linux-aarch64.flatpak
           (cd release && sha256sum *.deb *.dmg *.flatpak > SHA256SUMS.txt)
       - name: Prepare release notes
@@ -72,12 +79,12 @@ jobs:
           - Editable drawing cells with embedded vector ink, resizable paper, smoothed strokes and higher-resolution previews.
           - Experimental inline pen, whole-stroke eraser and translucent highlighter, with color and width controls.
           - Manual Phosh on-screen keyboard control.
-          - A rebranded English welcome tutorial.
+          - A rebranded English welcome tutorial (Linux builds only).
 
           ### Downloads
           - **Linux ARM64 Flatpak:** recommended on Phosh and Alpine-based distributions. Install with `flatpak install --system ./Treeflet-0.1.0-alpha.1-linux-aarch64.flatpak`. Launch with `flatpak run io.github.Forenzo.TreeSheetsTouch`. Freedesktop 26.08 runtime required.
           - **Linux ARM64 Debian package:** for compatible glibc Debian-based distributions, not Alpine.
-          - **Apple Silicon macOS:** DMG for ARM64, macOS 11 or later build target. Unsigned development application; runtime testing pending.
+          - **Apple Silicon macOS (separate preview):** successful November 28 build of commit `7e88950`, not the tagged Linux revision. Includes the inline drawing palette and highlighter but not the new English welcome sheet. The current macOS job was canceled twice; this unsigned older build is provided for testing, with a macOS 11 or later build target. Runtime testing pending.
           - SHA256SUMS.txt: verify the downloaded installers.
 
           The application and internal package names may still say TreeSheets or TreeSheets Touch while rebranding is in progress. The Flatpak ID is intentionally unchanged. The Debian and macOS package identities are inherited from upstream and may conflict with an existing TreeSheets installation; keep backups and avoid replacing a working installation unintentionally.
@@ -85,8 +92,10 @@ jobs:
           ### Known limitations
           Palm rejection, separate finger navigation, pressure sensitivity, free-form annotations and full cross-platform file round-trip tests are pending. Ink is stored in the existing CTS container as a PNG with embedded vector data; older builds or external editors may lose editability. Use copies of important documents. Inline ink and the highlighter have passed compilation but still require broader device testing. Android, Windows and x86_64 builds are not included in this alpha.
 
-          Source revision: 0ea803555399607cedecb898a31839ccdbf9fb8e
-          Build runs: https://github.com/Forenzo/Treeflet/actions/runs/46671595786 and https://github.com/Forenzo/Treeflet/actions/runs/46671595635
+          Linux source revision: 0ea803555399607cedecb898a31839ccdbf9fb8e
+          Linux build runs: https://github.com/Forenzo/Treeflet/actions/runs/46671595786 and https://github.com/Forenzo/Treeflet/actions/runs/46671595635
+          macOS preview source revision: https://github.com/Forenzo/Treeflet/commit/7e88950b47daa60411509051da30babe1b526a34
+          macOS preview build: https://github.com/Forenzo/Treeflet/actions/runs/46134533135
 
           Issues and feature requests: https://github.com/Forenzo/Treeflet/issues
 
